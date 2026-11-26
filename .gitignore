@@ -1,2 +1,8 @@
 /context
 /.kiro
+# ML: student scans and results never go in git
+/ml/data/
+/ml/results/
+/ml/.venv/
+__pycache__/
+.pytest_cache/
