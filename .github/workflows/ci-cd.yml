@@ -94,7 +94,7 @@ jobs:
       prefix: ${{ steps.meta.outputs.prefix }}
     strategy:
       matrix:
-        service: [backend, frontend, nginx]
+        service: [backend, frontend]
     steps:
       - uses: actions/checkout@v6
       - id: meta
