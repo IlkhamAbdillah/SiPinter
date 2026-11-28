@@ -162,28 +162,32 @@ jobs:
       - name: Pull images, migrate, restart
         run: |
           ssh "$TARGET" bash -s -- "$APP_DIR" "$IMAGE_PREFIX" "$IMAGE_TAG" <<'REMOTE'
-          set -euo pipefail
-          APP_DIR="$1"; IMAGE_PREFIX="$2"; IMAGE_TAG="$3"
-          trap 'docker logout ghcr.io >/dev/null' EXIT
-          cd "$APP_DIR"
-          test -f .env.production || { echo "Missing $APP_DIR/.env.production (see .env.production.example)"; exit 1; }
-          ls nginx/conf.d/*.conf >/dev/null 2>&1 || { echo "Missing $APP_DIR/nginx/conf.d/*.conf (see docs/Moduls/deployment.md)"; exit 1; }
-          # A container named sipinter-nginx that compose did not create (e.g. made with `docker run`)
-          # would block `up`. Stop instead of deleting something we did not create.
-          owner=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' sipinter-nginx 2>/dev/null || true)
-          if docker inspect sipinter-nginx >/dev/null 2>&1 && [ "$owner" != "sipinter" ]; then
-            echo "Container sipinter-nginx exists but is not managed by this compose project."
-            echo "Remove it once on the server: docker rm -f sipinter-nginx"
-            exit 1
-          fi
-          # Compose interpolation variables, kept on disk so a manual `docker compose up -d` uses the same images.
-          printf 'IMAGE_PREFIX=%s\nIMAGE_TAG=%s\n' "$IMAGE_PREFIX" "$IMAGE_TAG" > .env
-          docker compose pull
-          docker compose run --rm --no-deps backend node dist/db/migrate.js
-          docker compose up -d --remove-orphans --wait
-          # nginx resolves frontend/backend once at startup; recreated containers get new IPs.
-          docker compose exec -T nginx nginx -t
-          docker compose exec -T nginx nginx -s reload
-          docker image prune -f
-          docker compose ps
+          # The script arrives on stdin. Wrapping it in { } makes bash read all of it before running,
+          # so a command that reads stdin cannot swallow the remaining lines.
+          {
+            set -euo pipefail
+            APP_DIR="$1"; IMAGE_PREFIX="$2"; IMAGE_TAG="$3"
+            trap 'docker logout ghcr.io >/dev/null' EXIT
+            cd "$APP_DIR"
+            test -f .env.production || { echo "Missing $APP_DIR/.env.production (see .env.production.example)"; exit 1; }
+            ls nginx/conf.d/*.conf >/dev/null 2>&1 || { echo "Missing $APP_DIR/nginx/conf.d/*.conf (see docs/Moduls/deployment.md)"; exit 1; }
+            # A container named sipinter-nginx that compose did not create (e.g. made with `docker run`)
+            # would block `up`. Stop instead of deleting something we did not create.
+            owner=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' sipinter-nginx 2>/dev/null || true)
+            if docker inspect sipinter-nginx >/dev/null 2>&1 && [ "$owner" != "sipinter" ]; then
+              echo "Container sipinter-nginx exists but is not managed by this compose project."
+              echo "Remove it once on the server: docker rm -f sipinter-nginx"
+              exit 1
+            fi
+            # Compose interpolation variables, kept on disk so a manual `docker compose up -d` uses the same images.
+            printf 'IMAGE_PREFIX=%s\nIMAGE_TAG=%s\n' "$IMAGE_PREFIX" "$IMAGE_TAG" > .env
+            docker compose pull
+            docker compose run --rm -T --no-deps backend node dist/db/migrate.js < /dev/null
+            docker compose up -d --remove-orphans --wait
+            # nginx resolves frontend/backend once at startup; recreated containers get new IPs.
+            docker compose exec -T nginx nginx -t < /dev/null
+            docker compose exec -T nginx nginx -s reload < /dev/null
+            docker image prune -f
+            docker compose ps
+          }
           REMOTE
