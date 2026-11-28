@@ -1,4 +1,11 @@
 import { extendedColor } from "@/utils/extendedColor";
+import { Button } from "@/components/layout/Button";
+
+const buttonVariants = [
+  { label: "Primary", variant: "primary" },
+  { label: "Secondary", variant: "secondary" },
+  { label: "Outline", variant: "outline" },
+] as const;
 
 const colorTokens = Object.entries(extendedColor).flatMap(([group, tokens]) =>
   Object.entries(tokens).map(([token, value]) => ({ group, token, value })),
@@ -183,6 +190,89 @@ export default function PlaygroundPage() {
           </div>
         </section>
 
+        <section aria-labelledby="buttons-heading" className="mb-12">
+          <h2
+            id="buttons-heading"
+            className="mb-5 font-inter-bold text-xl"
+            style={{ color: extendedColor.text.primary }}
+          >
+            Buttons
+          </h2>
+          <div className="grid gap-5 lg:grid-cols-3">
+            {[
+              { title: "Default", disabled: false },
+              { title: "Hover · arahkan kursor", disabled: false },
+              { title: "Disabled", disabled: true },
+            ].map((state) => (
+              <div
+                key={state.title}
+                className="rounded-xl border p-4"
+                style={{ borderColor: extendedColor.border.default }}
+              >
+                <h3
+                  className="mb-4 font-inter-extra-bold text-sm"
+                  style={{ color: extendedColor.text.primary }}
+                >
+                  {state.title}
+                </h3>
+                <div className="space-y-3">
+                  {buttonVariants.map((item) => (
+                    <div key={item.variant}>
+                      <p
+                        className="mb-1 font-inter-regular text-[11px]"
+                        style={{ color: extendedColor.text.secondary }}
+                      >
+                        {item.label}
+                      </p>
+                      <Button
+                        className="w-full"
+                        variant={item.variant}
+                        size="sm"
+                        disabled={state.disabled}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          className="size-4 shrink-0"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m-6-6 6 6-6 6" />
+                        </svg>
+                        Upload dokumen
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            className="mt-5 flex flex-wrap items-center gap-5 rounded-xl border p-4 sm:p-5"
+            style={{ borderColor: extendedColor.border.default }}
+          >
+            <Button variant="auth" size="auth">
+              Sign Up
+            </Button>
+            <div>
+              <p
+                className="font-inter-extra-bold text-sm"
+                style={{ color: extendedColor.text.primary }}
+              >
+                Autentikasi · daftar
+              </p>
+              <p
+                className="mt-1 font-inter-regular text-sm"
+                style={{ color: extendedColor.text.secondary }}
+              >
+                Surface accent · 255 × 51 px · Iosevka Charon Mono Bold
+              </p>
+            </div>
+          </div>
+        </section>
+
         <section aria-labelledby="components-heading" className="mb-12">
           <h2
             id="components-heading"
@@ -205,16 +295,9 @@ export default function PlaygroundPage() {
               >
                 Tombol aksi utama
               </p>
-              <button
-                className="mt-4 rounded-lg px-4 py-2.5 font-inter-bold text-sm"
-                style={{
-                  backgroundColor: extendedColor.action.primary,
-                  color: extendedColor.auth.ivory,
-                }}
-                type="button"
-              >
+              <Button className="mt-4" variant="primary" size="md">
                 Simpan perubahan
-              </button>
+              </Button>
             </div>
 
             <div

@@ -22,7 +22,7 @@
     ".next/dev/types/**/*.ts",
     "**/*.ts",
     "**/*.tsx",
-    "src/components/layout/Button.js"
+    "src/components/layout/Button.tsx"
   ],
   "exclude": ["node_modules"]
 }
