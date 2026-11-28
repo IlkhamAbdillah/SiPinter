@@ -17,8 +17,7 @@ Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing deng
 | `frontend/` | Frontend Next.js (App Router, React, TypeScript, Tailwind CSS). `package.json` + lockfile sendiri |
 | `backend/` | Backend Express.js + Node.js + TypeScript, akses PostgreSQL lewat `pg` (connection pool, query berparameter), validasi Zod. `package.json` + lockfile sendiri |
 | `backend/database/` | Migrasi SQL (`migrations/0001_*.sql`, ...), seed, init Postgres lokal, dan `scripts/create-app-user.sql` (user least-privilege RDS) |
-| `nginx/` | Reverse proxy: `/api/*` → backend, selain itu → frontend |
-| `docker-compose.yml` | Stack **produksi** di EC2: `nginx` + `frontend` + `backend` (database memakai AWS RDS) |
+| `docker-compose.yml` | Stack **produksi** di EC2: `nginx` (image resmi, konfigurasi di server) + `frontend` + `backend` |
 | `docker-compose.dev.yml` | PostgreSQL lokal **khusus development** |
 | `.github/workflows/ci-cd.yml` | CI (lint, typecheck, test, build) + CD (image ke GHCR → deploy ke EC2) setiap push ke `main` |
 | `package.json` (root) | Hanya script pembantu development (`dev`, `test`, `db:*`) |
@@ -139,7 +138,7 @@ docker exec sipinter-dev-postgres-1 psql -U sipinter -c "CREATE DATABASE sipinte
 
 ## Deployment
 
-Setiap push ke `main` menjalankan test, mem-build image `backend`, `frontend`, dan `nginx`, push ke GitHub Container Registry, lalu men-deploy-nya ke EC2 lewat SSH (`docker compose pull` → migrasi → `docker compose up -d`). Persiapan EC2, secret GitHub yang dibutuhkan, dan catatan HTTPS: [Deployment ke EC2](docs/Moduls/deployment.md).
+Setiap push ke `main` menjalankan test, mem-build image `backend` dan `frontend`, push ke GitHub Container Registry, lalu men-deploy-nya ke EC2 lewat SSH (`docker compose pull` → migrasi → `docker compose up -d` → reload nginx). Persiapan EC2, secret GitHub yang dibutuhkan, dan catatan HTTPS: [Deployment ke EC2](docs/Moduls/deployment.md).
 
 ## AWS RDS (catatan konfigurasi)
 

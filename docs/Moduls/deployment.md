@@ -5,7 +5,7 @@ title: Deployment ke EC2
 
 # Deployment SiPinter ke AWS EC2
 
-Produksi berjalan di satu instance EC2 sebagai tiga container Docker: **nginx**, **frontend** (Next.js), dan **backend** (Express). Database memakai **AWS RDS**. Setiap push ke `main` otomatis di-deploy oleh GitHub Actions. Gambaran arsitekturnya ada di [Arsitektur Sistem](architecture.html#10-deployment).
+Produksi berjalan di satu instance EC2 sebagai tiga container Docker: **nginx** (image resmi `nginx:alpine`, konfigurasi disimpan di server), **frontend** (Next.js), dan **backend** (Express). Database memakai **AWS RDS**. Setiap push ke `main` otomatis di-deploy oleh GitHub Actions. Gambaran arsitekturnya ada di [Arsitektur Sistem](architecture.html#10-deployment).
 
 ## 1. Alur CI/CD
 
@@ -14,8 +14,8 @@ File: `.github/workflows/ci-cd.yml`.
 | Pemicu | Job | Isi |
 | --- | --- | --- |
 | Pull request ke `main` | `backend`, `frontend` | `npm ci`, lint, typecheck, test (backend memakai PostgreSQL service di runner), build |
-| Push ke `main` | sama seperti di atas, lalu `images` | Build image `backend`, `frontend`, `nginx` lalu push ke `ghcr.io/<owner>/<repo>-<service>` dengan tag commit SHA dan `latest` |
-| | `deploy` | SSH ke EC2, salin `docker-compose.yml`, `docker compose pull`, jalankan migrasi database, `docker compose up -d --wait`, hapus image lama |
+| Push ke `main` | sama seperti di atas, lalu `images` | Build image `backend` dan `frontend` lalu push ke `ghcr.io/<owner>/<repo>-<service>` dengan tag commit SHA dan `latest` |
+| | `deploy` | SSH ke EC2, salin `docker-compose.yml`, `docker compose pull`, jalankan migrasi database, `docker compose up -d --wait`, reload nginx, hapus image lama |
 
 Jika satu test gagal, image tidak di-build dan server tidak disentuh. Image di-build di GitHub Actions, bukan di EC2, karena `next build` butuh RAM lebih dari yang dimiliki instance free tier.
 
@@ -25,8 +25,12 @@ Yang ada di server hanya:
 ~/sipinter/
 ├── docker-compose.yml   # disalin otomatis oleh workflow
 ├── .env                 # ditulis otomatis: IMAGE_PREFIX dan IMAGE_TAG (commit yang sedang berjalan)
-└── .env.production      # dibuat manual sekali: konfigurasi & secret backend
+├── .env.production      # dibuat manual sekali: konfigurasi & secret backend
+├── nginx/conf.d/        # dibuat manual sekali: konfigurasi nginx (lihat bagian 4)
+└── certbot/www/         # webroot ACME untuk Let's Encrypt (sertifikat ada di /etc/letsencrypt di host)
 ```
+
+Sebelum mengubah apa pun, workflow memeriksa bahwa `.env.production` dan `nginx/conf.d/*.conf` ada. Workflow juga berhenti jika ada container `sipinter-nginx` yang tidak dibuat oleh compose ini (mis. hasil `docker run` manual). Hapus sekali secara manual: `docker rm -f sipinter-nginx`.
 
 ## 2. Persiapan EC2 (sekali saja)
 
@@ -82,14 +86,90 @@ Job `deploy` memakai GitHub **environment** `production` (dibuat otomatis). Di *
 
 Workflow login ke `ghcr.io` di server memakai `GITHUB_TOKEN` milik job (berlaku singkat) dan logout lagi setelah `pull`, sehingga tidak ada token permanen tersimpan di EC2.
 
-## 4. HTTPS
+## 4. Konfigurasi nginx (di server)
+
+Nginx memakai image resmi, jadi konfigurasinya tidak ada di repository. Buat sekali di `~/sipinter/nginx/conf.d/sipinter.conf`. Di dalam jaringan Docker, frontend dan backend dipanggil dengan nama service-nya (`frontend:3000`, `backend:4000`); kedua port itu tidak dibuka ke luar.
+
+**HTTP saja** (belum ada domain):
+
+```nginx
+server {
+    listen 80;
+    server_name _;
+    client_max_body_size 25m;
+
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+
+    location /api/ {
+        proxy_pass http://backend:4000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+        proxy_pass http://frontend:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+**Dengan HTTPS** (domain sudah mengarah ke EC2, sertifikat ada di `/etc/letsencrypt/live/<domain>/`): ganti blok di atas dengan
+
+```nginx
+server {
+    listen 80;
+    server_name <domain>;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name <domain>;
+    ssl_certificate     /etc/letsencrypt/live/<domain>/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/<domain>/privkey.pem;
+    client_max_body_size 25m;
+
+    location /api/ {
+        proxy_pass http://backend:4000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location / {
+        proxy_pass http://frontend:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Menerbitkan sertifikat (nginx harus sudah jalan dengan konfigurasi HTTP di atas):
+
+```bash
+cd ~/sipinter
+docker run --rm -v /etc/letsencrypt:/etc/letsencrypt -v "$PWD/certbot/www:/var/www/certbot" \
+  certbot/certbot certonly --webroot -w /var/www/certbot -d <domain>
+```
+
+Setelah mengubah konfigurasi: `docker compose exec nginx nginx -t && docker compose exec nginx nginx -s reload`. Setiap deploy juga me-reload nginx, karena container frontend/backend yang dibuat ulang bisa mendapat IP baru.
+
+## 5. HTTPS dan cookie
 
 Di produksi cookie sesi memakai `Secure` dan prefix `__Host-`, jadi **browser hanya menyimpannya lewat HTTPS**. Lewat `http://<ip-ec2>` login akan tampak berhasil tetapi sesi langsung hilang.
 
 - **Sementara (tanpa domain)**: set `SECURE_COOKIES=false` dan `APP_ORIGIN=http://<ip-ec2>` di `.env.production`. Hanya untuk uji coba; password dan cookie lewat jaringan tanpa enkripsi.
-- **Dengan domain**: arahkan DNS ke Elastic IP, terbitkan sertifikat (mis. Let's Encrypt/certbot), tambahkan blok `listen 443 ssl` di `nginx/conf.d/sipinter.conf`, buka port 443, lalu hapus `SECURE_COOKIES` dan set `APP_ORIGIN=https://<domain>`. Alternatif tanpa mengelola sertifikat di EC2: Cloudflare proxy atau AWS ALB + ACM di depan Nginx.
+- **Dengan domain**: arahkan DNS ke Elastic IP, terbitkan sertifikat (mis. Let's Encrypt/certbot), pakai konfigurasi HTTPS di bagian 4, buka port 443, lalu hapus `SECURE_COOKIES` dan set `APP_ORIGIN=https://<domain>`. Alternatif tanpa mengelola sertifikat di EC2: Cloudflare proxy atau AWS ALB + ACM di depan Nginx.
 
-## 5. Operasional
+## 6. Operasional
 
 Semua perintah dari `~/sipinter` di EC2:
 
@@ -103,10 +183,10 @@ Semua perintah dari `~/sipinter` di EC2:
 
 Image di GHCR bersifat private secara default. Untuk `pull` manual di server (mis. saat rollback), login dulu dengan Personal Access Token (scope `read:packages`), atau jadikan package public di halaman **Packages** GitHub.
 
-## 6. Mencoba image produksi di komputer lokal
+## 7. Mencoba image produksi di komputer lokal
 
 ```bash
-docker compose build                 # build ketiga image dari source
+docker compose build                 # build image backend dan frontend dari source
 ```
 
 `docker compose up` di lokal butuh `.env.production` dan database dengan TLS (aturan `NODE_ENV=production`). Untuk development sehari-hari tetap gunakan `npm run dev` ([Cara Menjalankan Proyek](how-to-run.html)).

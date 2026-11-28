@@ -155,16 +155,12 @@ SiPinter/
 │   ├── postman/                      # Koleksi Postman
 │   └── API.md                        # Dokumentasi endpoint
 │
-├── nginx/                            # Reverse proxy → image sipinter-nginx
-│   ├── Dockerfile
-│   └── conf.d/sipinter.conf          # /api/* → backend, selain itu → frontend
-│
 ├── services/ai-service/              # (rencana) Python + FastAPI: OCR dan penilaian
 ├── docs/                             # Situs dokumentasi (GitHub Pages / Jekyll)
 ├── .github/workflows/
 │   ├── ci-cd.yml                     # Lint/test/build → push image ke GHCR → deploy ke EC2
 │   └── docs.yml                      # Publikasi docs/ ke GitHub Pages
-├── docker-compose.yml                # Stack PRODUKSI di EC2: nginx + frontend + backend
+├── docker-compose.yml                # Stack PRODUKSI di EC2: nginx (image resmi) + frontend + backend
 ├── docker-compose.dev.yml            # PostgreSQL lokal, khusus development
 ├── .env.production.example           # Contoh konfigurasi backend produksi (placeholder saja)
 ├── package.json                      # Script pembantu development (dev, test, db:*)
@@ -300,9 +296,9 @@ Internet ─HTTP(S):80──▶│ nginx ─┬─ /      ─▶ frontend (Next.
                                                           └──▶ AWS S3 (rencana)
 ```
 
-- Tiga container terpisah: `nginx`, `frontend`, `backend` (`docker-compose.yml`). Hanya Nginx yang membuka port ke luar; frontend dan backend hanya bisa diakses di jaringan internal Docker.
+- Tiga container terpisah: `nginx`, `frontend`, `backend` (`docker-compose.yml`). Nginx memakai image resmi `nginx:alpine`; konfigurasinya (`nginx/conf.d/`) dan sertifikat Let's Encrypt hanya ada di server, tidak di repository. Hanya Nginx yang membuka port ke luar; frontend dan backend hanya bisa diakses di jaringan internal Docker.
 - **PostgreSQL tidak dijalankan sebagai container di produksi**; memakai AWS RDS. `docker-compose.dev.yml` hanya untuk database lokal saat development.
-- **CI/CD** (`.github/workflows/ci-cd.yml`): setiap pull request ke `main` menjalankan lint, typecheck, test (dengan PostgreSQL service), dan build. Setiap push ke `main` juga mem-build tiga image Docker di GitHub Actions, push ke GitHub Container Registry (`ghcr.io`) dengan tag commit SHA, lalu SSH ke EC2: `docker compose pull`, jalankan migrasi, `docker compose up -d`. Image di-build di GitHub, bukan di EC2, karena build Next.js terlalu berat untuk instance free tier.
+- **CI/CD** (`.github/workflows/ci-cd.yml`): setiap pull request ke `main` menjalankan lint, typecheck, test (dengan PostgreSQL service), dan build. Setiap push ke `main` juga mem-build image backend dan frontend di GitHub Actions, push ke GitHub Container Registry (`ghcr.io`) dengan tag commit SHA, lalu SSH ke EC2: `docker compose pull`, jalankan migrasi, `docker compose up -d`, lalu reload nginx. Image di-build di GitHub, bukan di EC2, karena build Next.js terlalu berat untuk instance free tier.
 - Konfigurasi development dan produksi dipisah: `backend/.env` untuk lokal, `.env.production` di server (`NODE_ENV=production` mewajibkan TLS database dan `APP_ORIGIN`).
 
 Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
