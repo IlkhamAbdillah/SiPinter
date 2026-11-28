@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import {
+  InterBold,
+  InterExtraBold,
+  InterRegular,
+  IosevkaCharonMonoBold,
+} from "@/utils/font";
 
 export const metadata: Metadata = {
   title: "SiPinter",
@@ -9,7 +15,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body
+        className={`${InterBold.variable} ${InterExtraBold.variable} ${InterRegular.variable} ${IosevkaCharonMonoBold.variable}`}
+      >
+        {children}
+      </body>
     </html>
   );
 }
