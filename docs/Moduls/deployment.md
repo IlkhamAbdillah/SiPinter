@@ -22,7 +22,7 @@ Jika satu test gagal, image tidak di-build dan server tidak disentuh. Image di-b
 Yang ada di server hanya:
 
 ```text
-~/sipinter/
+/opt/sipinter/
 ├── docker-compose.yml   # disalin otomatis oleh workflow
 ├── .env                 # ditulis otomatis: IMAGE_PREFIX dan IMAGE_TAG (commit yang sedang berjalan)
 ├── .env.production      # dibuat manual sekali: konfigurasi & secret backend
@@ -54,10 +54,15 @@ Sebelum mengubah apa pun, workflow memeriksa bahwa `.env.production` dan `nginx/
    sudo mkswap /swapfile && sudo swapon /swapfile
    echo '/swapfile swap swap defaults 0 0' | sudo tee -a /etc/fstab
    ```
-5. **Konfigurasi backend**: buat `~/sipinter/.env.production` dari [`.env.production.example`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/.env.production.example), isi nilai asli, lalu `chmod 600 ~/sipinter/.env.production`.
-6. **Database RDS**: deploy pertama otomatis menjalankan migrasi (dengan `MIGRATION_DATABASE_URL`). Setelah itu buat user aplikasi least-privilege (`backend/database/scripts/create-app-user.sql`, lihat README bagian AWS RDS) dan admin pertama:
+5. **Folder aplikasi**: `/opt` milik root, jadi buat foldernya sekali dan serahkan ke user deploy (workflow berjalan tanpa `sudo`):
    ```bash
-   cd ~/sipinter
+   sudo mkdir -p /opt/sipinter
+   sudo chown -R ubuntu:ubuntu /opt/sipinter     # sesuaikan dengan EC2_USER
+   ```
+6. **Konfigurasi backend**: buat `/opt/sipinter/.env.production` dari [`.env.production.example`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/.env.production.example), isi nilai asli, lalu `chmod 600 /opt/sipinter/.env.production`.
+7. **Database RDS**: deploy pertama otomatis menjalankan migrasi (dengan `MIGRATION_DATABASE_URL`). Setelah itu buat user aplikasi least-privilege (`backend/database/scripts/create-app-user.sql`, lihat README bagian AWS RDS) dan admin pertama:
+   ```bash
+   cd /opt/sipinter
    docker compose run --rm --no-deps backend node dist/db/create-user.js --name "Nama Admin" --email admin@kampus.ac.id --role admin
    ```
 
@@ -71,7 +76,7 @@ Di GitHub: **Settings → Secrets and variables → Actions**.
 | `EC2_USER` | Secret | User SSH, mis. `ec2-user` (Amazon Linux) atau `ubuntu` |
 | `EC2_SSH_KEY` | Secret | Private key khusus deploy (lihat di bawah) |
 | `EC2_KNOWN_HOSTS` | Secret | Output `ssh-keyscan -H <EC2_HOST>`; mencegah workflow terhubung ke server palsu |
-| `EC2_APP_DIR` | Variable (opsional) | Folder aplikasi di server, default `sipinter` (relatif ke home) |
+| `EC2_APP_DIR` | Variable (opsional) | Folder aplikasi di server, default `/opt/sipinter` |
 
 Membuat key khusus deploy (jangan pakai key `.pem` pribadi):
 
@@ -88,7 +93,7 @@ Workflow login ke `ghcr.io` di server memakai `GITHUB_TOKEN` milik job (berlaku 
 
 ## 4. Konfigurasi nginx (di server)
 
-Nginx memakai image resmi, jadi konfigurasinya tidak ada di repository. Buat sekali di `~/sipinter/nginx/conf.d/sipinter.conf`. Di dalam jaringan Docker, frontend dan backend dipanggil dengan nama service-nya (`frontend:3000`, `backend:4000`); kedua port itu tidak dibuka ke luar.
+Nginx memakai image resmi, jadi konfigurasinya tidak ada di repository. Buat sekali di `/opt/sipinter/nginx/conf.d/sipinter.conf`. Di dalam jaringan Docker, frontend dan backend dipanggil dengan nama service-nya (`frontend:3000`, `backend:4000`); kedua port itu tidak dibuka ke luar.
 
 **HTTP saja** (belum ada domain):
 
@@ -155,7 +160,7 @@ server {
 Menerbitkan sertifikat (nginx harus sudah jalan dengan konfigurasi HTTP di atas):
 
 ```bash
-cd ~/sipinter
+cd /opt/sipinter
 docker run --rm -v /etc/letsencrypt:/etc/letsencrypt -v "$PWD/certbot/www:/var/www/certbot" \
   certbot/certbot certonly --webroot -w /var/www/certbot -d <domain>
 ```
@@ -171,7 +176,7 @@ Di produksi cookie sesi memakai `Secure` dan prefix `__Host-`, jadi **browser ha
 
 ## 6. Operasional
 
-Semua perintah dari `~/sipinter` di EC2:
+Semua perintah dari `/opt/sipinter` di EC2:
 
 | Ingin… | Perintah |
 | --- | --- |

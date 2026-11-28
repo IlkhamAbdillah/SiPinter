@@ -10,7 +10,7 @@ name: CI/CD
 #   EC2_SSH_KEY      private key whose public half is in ~/.ssh/authorized_keys on the instance
 #   EC2_KNOWN_HOSTS  output of `ssh-keyscan -H <EC2_HOST>` (pins the host key)
 # Repository variable (optional):
-#   EC2_APP_DIR      app directory on the instance, relative to the SSH user's home or absolute (default: sipinter)
+#   EC2_APP_DIR      app directory on the instance (default: /opt/sipinter, must be owned by EC2_USER)
 
 on:
   push:
@@ -128,7 +128,7 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     env:
-      APP_DIR: ${{ vars.EC2_APP_DIR || 'sipinter' }}
+      APP_DIR: ${{ vars.EC2_APP_DIR || '/opt/sipinter' }}
       TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
       IMAGE_PREFIX: ${{ needs.images.outputs.prefix }}
       IMAGE_TAG: ${{ github.sha }}
