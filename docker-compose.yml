@@ -1,4 +1,8 @@
-# PRODUCTION stack for the EC2 instance: nginx -> frontend (Next.js) + backend (Express).
+# PRODUCTION stack for the EC2 instance: frontend (Next.js) + backend (Express).
+# Nginx runs on the EC2 host itself (not in Docker) and proxies:
+#   /api/*  -> http://127.0.0.1:4000  (backend)
+#   /       -> http://127.0.0.1:3000  (frontend)
+# Ports are bound to 127.0.0.1 so only the host's Nginx can reach the containers.
 # The database is AWS RDS (not a container here). Local development uses docker-compose.dev.yml.
 #
 # On the server, GitHub Actions copies this file to the app directory and writes `.env` with
@@ -10,18 +14,6 @@
 name: sipinter
 
 services:
-  nginx:
-    image: ${IMAGE_PREFIX:-sipinter}-nginx:${IMAGE_TAG:-latest}
-    build: ./nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-    depends_on:
-      frontend:
-        condition: service_healthy
-      backend:
-        condition: service_healthy
-
   frontend:
     image: ${IMAGE_PREFIX:-sipinter}-frontend:${IMAGE_TAG:-latest}
     build: ./frontend
@@ -29,8 +21,8 @@ services:
     environment:
       # Server Components call the API directly over the internal Docker network.
       API_INTERNAL_URL: http://backend:4000
-    expose:
-      - "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
     depends_on:
       backend:
         condition: service_healthy
@@ -43,5 +35,5 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4000"
-    expose:
-      - "4000"
+    ports:
+      - "127.0.0.1:4000:4000"
