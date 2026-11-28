@@ -8,20 +8,22 @@ Anggota 2: Monica Anastasya Dantina - 24/544527/TK/60525
 
 ## Arsitektur
 
-Dokumentasi lengkap: [Arsitektur Sistem](docs/Moduls/architecture.md) · [Cara Menjalankan Proyek](docs/Moduls/how-to-run.md) · [Dokumentasi API](apps/api/API.md).
+Dokumentasi lengkap: [Arsitektur Sistem](docs/Moduls/architecture.md) · [Cara Menjalankan Proyek](docs/Moduls/how-to-run.md) · [Deployment ke EC2](docs/Moduls/deployment.md) · [Dokumentasi API](backend/API.md).
 
-Monorepo npm workspaces:
+Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing dengan `Dockerfile`:
 
 | Folder | Isi |
 | --- | --- |
-| `apps/web` | Frontend Next.js (App Router, React, TypeScript, Tailwind CSS) |
-| `apps/api` | Backend Express.js + TypeScript, akses PostgreSQL lewat `pg` (connection pool, query berparameter), validasi Zod |
-| `database/migrations` | Migrasi SQL berurutan (`0001_*.sql`, `0002_*.sql`, ...) |
-| `database/seeds` | Data contoh untuk development/test |
-| `deploy/scripts` | Skrip operasional, mis. pembuatan user database least-privilege untuk AWS RDS |
-| `docker-compose.dev.yml` | PostgreSQL lokal **khusus development** (produksi memakai AWS RDS) |
+| `frontend/` | Frontend Next.js (App Router, React, TypeScript, Tailwind CSS). `package.json` + lockfile sendiri |
+| `backend/` | Backend Express.js + Node.js + TypeScript, akses PostgreSQL lewat `pg` (connection pool, query berparameter), validasi Zod. `package.json` + lockfile sendiri |
+| `backend/database/` | Migrasi SQL (`migrations/0001_*.sql`, ...), seed, init Postgres lokal, dan `scripts/create-app-user.sql` (user least-privilege RDS) |
+| `nginx/` | Reverse proxy: `/api/*` → backend, selain itu → frontend |
+| `docker-compose.yml` | Stack **produksi** di EC2: `nginx` + `frontend` + `backend` (database memakai AWS RDS) |
+| `docker-compose.dev.yml` | PostgreSQL lokal **khusus development** |
+| `.github/workflows/ci-cd.yml` | CI (lint, typecheck, test, build) + CD (image ke GHCR → deploy ke EC2) setiap push ke `main` |
+| `package.json` (root) | Hanya script pembantu development (`dev`, `test`, `db:*`) |
 
-Browser hanya berbicara dengan satu origin. Request ke `/api/*` diteruskan ke Express oleh Next.js (rewrite di `apps/web/next.config.ts`) saat development, dan oleh Nginx saat produksi. Frontend tidak pernah terhubung langsung ke PostgreSQL.
+Browser hanya berbicara dengan satu origin. Request ke `/api/*` diteruskan ke Express oleh Next.js (rewrite di `frontend/next.config.ts`) saat development, dan oleh Nginx saat produksi. Frontend tidak pernah terhubung langsung ke PostgreSQL.
 
 ## Prasyarat
 
@@ -31,8 +33,8 @@ Browser hanya berbicara dengan satu origin. Request ke `/api/*` diteruskan ke Ex
 ## Menjalankan aplikasi (development)
 
 ```bash
-cp .env.example .env     # nilai default sudah cocok dengan database Docker lokal
-npm install
+cp backend/.env.example backend/.env     # nilai default sudah cocok dengan database Docker lokal
+npm install              # juga menginstal dependency backend/ dan frontend/ (postinstall)
 npm run db:up            # jalankan PostgreSQL lokal (port host 5433)
 npm run db:migrate       # terapkan migrasi
 npm run db:seed          # isi data contoh (menghapus data lama di database dev)
@@ -56,8 +58,8 @@ Semua perintah dijalankan dari root repository.
 | Perintah | Fungsi |
 | --- | --- |
 | `npm run dev` | Jalankan API dan web bersamaan (`dev:api` / `dev:web` untuk salah satunya) |
-| `npm run build` | Build semua workspace |
-| `npm run lint` | ESLint semua workspace |
+| `npm run build` | Build backend dan frontend |
+| `npm run lint` | ESLint backend dan frontend |
 | `npm run typecheck` | Pemeriksaan tipe TypeScript |
 | `npm test` | Unit test + integration test database (butuh `TEST_DATABASE_URL`, lihat di bawah) |
 | `npm run db:up` / `npm run db:down` | Nyalakan / matikan PostgreSQL lokal. `npm run db:down -- -v` juga **menghapus** datanya |
@@ -67,7 +69,7 @@ Semua perintah dijalankan dari root repository.
 
 ## API
 
-Dokumentasi lengkap (body, contoh respons, kode error, dan cara testing dengan Postman): [`apps/api/API.md`](apps/api/API.md).
+Dokumentasi lengkap (body, contoh respons, kode error, dan cara testing dengan Postman): [`backend/API.md`](backend/API.md).
 
 Format respons:
 
@@ -122,18 +124,22 @@ Aturan data ujian:
 
 - Migrasi dijalankan berurutan sesuai nama file, masing-masing dalam satu transaksi, dan dicatat di tabel `schema_migrations` beserta checksum. Runner memakai advisory lock sehingga dua proses tidak bisa migrasi bersamaan.
 - **Jangan mengubah file migrasi yang sudah diterapkan** — runner akan menolak jika checksum berubah. Buat file baru, mis. `0002_add_exam_duration.sql`.
-- Seed (`database/seeds`) dijalankan dalam satu transaksi dan bersifat repeatable: tabel dikosongkan (`TRUNCATE ... RESTART IDENTITY`) sebelum data dimasukkan.
+- Seed (`backend/database/seeds`) dijalankan dalam satu transaksi dan bersifat repeatable: tabel dikosongkan (`TRUNCATE ... RESTART IDENTITY`) sebelum data dimasukkan.
 - Kolom `users.password` berisi hash scrypt (`scrypt$N$r$p$salt$hash`), bukan password asli.
 
 ### Integration test database
 
 `npm test` menjalankan migrasi + seed sungguhan terhadap `TEST_DATABASE_URL` (database `sipinter_test`, dibuat otomatis oleh `docker-compose.dev.yml`). Nama database **wajib** berakhiran `_test` karena test menghapus seluruh schema `public`. Jika variabel ini tidak di-set, test database dilewati (skipped).
 
-Jika volume Docker sudah ada sebelum `database/dev/init` ditambahkan, buat database test secara manual:
+Jika volume Docker sudah ada sebelum `backend/database/dev/init` ditambahkan, buat database test secara manual:
 
 ```bash
 docker exec sipinter-dev-postgres-1 psql -U sipinter -c "CREATE DATABASE sipinter_test"
 ```
+
+## Deployment
+
+Setiap push ke `main` menjalankan test, mem-build image `backend`, `frontend`, dan `nginx`, push ke GitHub Container Registry, lalu men-deploy-nya ke EC2 lewat SSH (`docker compose pull` → migrasi → `docker compose up -d`). Persiapan EC2, secret GitHub yang dibutuhkan, dan catatan HTTPS: [Deployment ke EC2](docs/Moduls/deployment.md).
 
 ## AWS RDS (catatan konfigurasi)
 
@@ -144,20 +150,20 @@ Belum ada resource AWS yang dibuat atau diubah oleh proyek ini. Saat menyiapkan 
    ```bash
    psql "host=<endpoint> dbname=<db> user=<admin> sslmode=verify-full sslrootcert=global-bundle.pem" \
      -v app_user=sipinter_app -v app_password='<password-kuat>' \
-     -f deploy/scripts/create-app-user.sql
+     -f backend/database/scripts/create-app-user.sql
    ```
    User ini hanya bisa `SELECT/INSERT/UPDATE/DELETE`, tidak bisa membuat/menghapus tabel atau mengubah `schema_migrations`.
    Buat admin pertama dengan `npm run user:create -- --name ... --email ... --role admin` (seed ditolak di RDS).
-3. Unduh CA bundle RDS (`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`), lalu set di `.env` server:
+3. Unduh CA bundle RDS (`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`), lalu set di `.env.production` server (image backend sudah berisi CA bundle di `/etc/ssl/certs/rds-global-bundle.pem`):
    ```
    DATABASE_URL=postgres://sipinter_app:<password>@<endpoint>:5432/<db>
    DATABASE_SSL=verify-full
-   DATABASE_SSL_CA_PATH=/path/to/global-bundle.pem
+   DATABASE_SSL_CA_PATH=/etc/ssl/certs/rds-global-bundle.pem
    ```
    Jangan menaruh `sslmode` di `DATABASE_URL`; API menolaknya agar pengaturan TLS hanya ada di `DATABASE_SSL`. Dengan `NODE_ENV=production`, API menolak berjalan tanpa TLS dan tanpa `APP_ORIGIN` (mis. `https://sipinter.example.com`).
 
 ## Status
 
-Sudah: fondasi monorepo, API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan).
+Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan).
 
-Belum: upload PDF ke S3, AI service Python (FastAPI: OCR + penilaian) dan queue/worker, penulisan jawaban & nilai oleh pipeline, halaman frontend untuk ujian/soal/lembar jawaban/hasil dan manajemen akun, komponen shadcn/ui, Dockerfile/Compose produksi, Nginx, dan dokumentasi backup/deploy.
+Belum: upload PDF ke S3, AI service Python (FastAPI: OCR + penilaian) dan queue/worker, penulisan jawaban & nilai oleh pipeline, halaman frontend untuk ujian/soal/lembar jawaban/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.

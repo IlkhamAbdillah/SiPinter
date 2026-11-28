@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SiPinter API",
-    "description": "Koleksi request untuk API SiPinter (development). Dokumentasi lengkap: apps/api/API.md.\n\n1. Jalankan `npm run dev` (atau `npm run dev:api`).\n2. Jalankan folder **1. Auth → Login (dosen)** dulu. Postman menyimpan cookie sesi secara otomatis.\n3. Jalankan folder berikutnya secara berurutan, atau seluruh koleksi lewat Collection Runner. Id yang baru dibuat (examId, questionId, sheetId) disimpan otomatis ke variabel koleksi.",
+    "description": "Koleksi request untuk API SiPinter (development). Dokumentasi lengkap: backend/API.md.\n\n1. Jalankan `npm run dev` (atau `npm run dev:api`).\n2. Jalankan folder **1. Auth → Login (dosen)** dulu. Postman menyimpan cookie sesi secara otomatis.\n3. Jalankan folder berikutnya secara berurutan, atau seluruh koleksi lewat Collection Runner. Id yang baru dibuat (examId, questionId, sheetId) disimpan otomatis ke variabel koleksi.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

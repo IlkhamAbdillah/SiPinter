@@ -1,6 +1,6 @@
 # Dokumentasi API SiPinter
 
-Dokumentasi seluruh endpoint Express API (`apps/api`). Semua contoh di bawah diambil dari respons API sungguhan dengan data seed development.
+Dokumentasi seluruh endpoint Express API (`backend`). Semua contoh di bawah diambil dari respons API sungguhan dengan data seed development.
 
 - [Dasar](#dasar)
 - [Autentikasi](#autentikasi)
@@ -338,4 +338,4 @@ Tips:
 - **`401 UNAUTHENTICATED`**: cookie belum tersimpan atau sesi habis. Login ulang.
 - **`403 INVALID_ORIGIN`**: Anda menambahkan header `Origin` yang tidak sesuai `APP_ORIGIN`. Hapus header itu atau isi `http://localhost:3000`.
 - Membuat request manual: pilih method dan URL `{{baseUrl}}/api/...`; untuk body pilih **Body → raw → JSON**.
-- Koleksi juga bisa dijalankan dari terminal: `npx newman run apps/api/postman/SiPinter.postman_collection.json --folder "1. Auth" --folder "3. Exams"`.
+- Koleksi juga bisa dijalankan dari terminal: `npx newman run backend/postman/SiPinter.postman_collection.json --folder "1. Auth" --folder "3. Exams"`.

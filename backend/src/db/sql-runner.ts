@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { Database } from "../config/database.js";
 import { withTransaction } from "../config/database.js";
 
-/** `database/` at the repository root (same relative location from src/ and dist/). */
-export const DATABASE_DIR = fileURLToPath(new URL("../../../../database/", import.meta.url));
+/** `backend/database/` (same relative location from src/db/ and dist/db/). */
+export const DATABASE_DIR = fileURLToPath(new URL("../../database/", import.meta.url));
 
 const SQL_FILE_PATTERN = /^\d{4}_[a-z0-9_]+\.sql$/;
 // Arbitrary constant shared by every migration run, so two deploys cannot migrate at once.

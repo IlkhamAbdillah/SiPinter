@@ -9,7 +9,7 @@
 --   psql "host=<rds-endpoint> dbname=<db> user=<admin> sslmode=verify-full sslrootcert=<ca-bundle.pem>" \
 --     -v app_user=sipinter_app \
 --     -v app_password='<strong-generated-password>' \
---     -f deploy/scripts/create-app-user.sql
+--     -f backend/database/scripts/create-app-user.sql
 --
 -- Roles:
 --   * Migration/owner role (the admin you connect with): runs `npm run db:migrate`, owns tables.

@@ -6,6 +6,10 @@ import type { NextConfig } from "next";
 const apiInternalUrl = process.env.API_INTERNAL_URL ?? "http://localhost:4000";
 
 const nextConfig: NextConfig = {
+  // Emits .next/standalone (server.js + only the node_modules it needs) for a small Docker image.
+  output: "standalone",
+  // frontend/ is its own project; don't let Next.js treat the repository root as the workspace root.
+  outputFileTracingRoot: __dirname,
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiInternalUrl}/api/:path*` }];
   },

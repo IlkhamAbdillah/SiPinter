@@ -45,6 +45,14 @@ describe("parseEnv", () => {
     expect(parseEnv(base).APP_ORIGIN).toBe("http://localhost:3000");
   });
 
+  it("uses secure cookies in production unless SECURE_COOKIES=false", () => {
+    const prod = { ...base, NODE_ENV: "production", DATABASE_SSL: "require", APP_ORIGIN: "https://sipinter.example.com" };
+    expect(parseEnv(base).SECURE_COOKIES).toBe(false);
+    expect(parseEnv(prod).SECURE_COOKIES).toBe(true);
+    expect(parseEnv({ ...prod, SECURE_COOKIES: "false" }).SECURE_COOKIES).toBe(false);
+    expect(() => parseEnv({ ...base, SECURE_COOKIES: "yes" })).toThrow(/SECURE_COOKIES/);
+  });
+
   it("never includes secret values in the error message", () => {
     expect(() => parseEnv({ DATABASE_URL: "postgres://user:hunter2@localhost/db?sslmode=disable" })).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining("hunter2") }),

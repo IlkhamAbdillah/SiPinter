@@ -24,6 +24,10 @@ const envSchema = z
     APP_ORIGIN: z.url().optional(),
     // Absolute session lifetime; users must log in again afterwards.
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+    // Session cookies are HTTPS-only (`Secure`, `__Host-` prefix) by default in production.
+    // `false` is ONLY for a temporary plain-HTTP deployment (e.g. http://<ec2-ip> before a
+    // domain and TLS certificate exist); browsers drop Secure cookies over HTTP, so login would fail.
+    SECURE_COOKIES: z.enum(["true", "false"]).optional(),
     // Comma-separated browser origins allowed to call the API directly.
     // Leave empty when the browser reaches the API through the same origin (Next.js rewrite or Nginx).
     CORS_ORIGINS: z
@@ -56,7 +60,11 @@ const envSchema = z
       });
     }
   })
-  .transform((env) => ({ ...env, APP_ORIGIN: env.APP_ORIGIN ?? "http://localhost:3000" }));
+  .transform((env) => ({
+    ...env,
+    APP_ORIGIN: env.APP_ORIGIN ?? "http://localhost:3000",
+    SECURE_COOKIES: env.SECURE_COOKIES === undefined ? env.NODE_ENV === "production" : env.SECURE_COOKIES === "true",
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 

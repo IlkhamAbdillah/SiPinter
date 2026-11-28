@@ -22,6 +22,7 @@ nav_order: 1
 
 - [Arsitektur Sistem](Moduls/architecture.html)
 - [Cara Menjalankan Proyek](Moduls/how-to-run.html)
+- [Deployment ke EC2](Moduls/deployment.html)
 
 Departemen Teknologi Elektro dan Teknologi Informasi  
 Fakultas Teknik  

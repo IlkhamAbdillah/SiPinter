@@ -15,7 +15,7 @@ Dokumen ini menjelaskan arsitektur target, struktur repository, dan apa saja yan
 2. [Komponen sistem](#2-komponen-sistem)
 3. [Alur komunikasi data](#3-alur-komunikasi-data)
 4. [Pipeline AI](#4-pipeline-ai)
-5. [Struktur repository (monorepo)](#5-struktur-repository-monorepo)
+5. [Struktur repository](#5-struktur-repository)
 6. [Backend (Express.js)](#6-backend-expressjs)
 7. [Frontend (Next.js)](#7-frontend-nextjs)
 8. [Database (PostgreSQL)](#8-database-postgresql)
@@ -67,7 +67,7 @@ Prinsip utama:
 | **Queue / Worker** | Redis atau AWS SQS (opsional) | Memproses banyak file secara batch tanpa membebani API | Belum |
 | **File storage** | AWS S3 | Menyimpan PDF lembar jawaban dan hasil proses (gambar, log) | Belum |
 | **Database** | PostgreSQL di AWS RDS (lokal: Docker) | Data pengguna, metadata pekerjaan koreksi, hasil penilaian dan laporan | Sudah (skema, migrasi, seed) |
-| **Reverse proxy** | Nginx | HTTPS dan routing ke Next.js / Express di produksi | Belum |
+| **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTP; HTTPS belum) |
 
 Teknologi AI yang direncanakan:
 
@@ -115,71 +115,69 @@ PDF / gambar ─▶ Preprocessing ─▶ OCR ─▶ Question Router ─▶ Penil
 
 Question Router memilih grader berdasarkan `question_type` di database: `multiple_choice`, `short_answer`, atau `essay`. Nilai ini dijaga oleh `CHECK` constraint di migrasi `0003`.
 
-## 5. Struktur repository (monorepo)
+## 5. Struktur repository
 
-Proyek memakai **npm workspaces**: satu repository, beberapa aplikasi, masing-masing dengan `package.json` sendiri.
+Repository dibagi menjadi **dua proyek npm yang berdiri sendiri**, `frontend/` dan `backend/`. Masing-masing punya `package.json`, `package-lock.json`, dan `Dockerfile` sendiri, sehingga bisa di-build dan di-deploy sebagai container terpisah. `package.json` di root hanya berisi script pembantu untuk development lokal.
 
 ```text
 SiPinter/
-├── apps/
-│   ├── web/                          # Frontend Next.js
-│   │   └── src/
-│   │       ├── app/                  # Routing App Router
-│   │       │   ├── (public)/         # Halaman publik (beranda)
-│   │       │   ├── (auth)/           # login, register (info: akun dibuat admin)
-│   │       │   └── (dashboard)/      # dashboard, exams, questions, answer-sheets, results
-│   │       ├── components/           # ui/ (shadcn), layout/ (sidebar), shared/
-│   │       ├── features/             # Kode per fitur: auth, exams, questions, answer-sheets, ...
-│   │       ├── config/               # Konfigurasi situs
-│   │       └── lib/                  # api-client.ts (satu-satunya pintu ke API), utils
-│   │
-│   └── api/                          # Backend Express.js
-│       ├── src/
-│       │   ├── app.ts                # Merangkai middleware dan routes
-│       │   ├── server.ts             # Titik masuk: baca env, buat pool DB, listen
-│       │   ├── config/               # env.ts (validasi env), database.ts (pool, transaksi)
-│       │   ├── middlewares/          # auth, validate, origin-check, error-handler
-│       │   ├── lib/                  # http-error, cookies, rate-limiter, pg-errors, schemas
-│       │   ├── modules/              # Satu folder per domain (lihat bagian 6)
-│       │   └── db/                   # Runner migrasi & seed, CLI pembuatan user
-│       ├── tests/                    # Unit + integration test (Vitest, Supertest)
-│       ├── postman/                  # Koleksi Postman
-│       └── API.md                    # Dokumentasi endpoint
+├── frontend/                         # Next.js (App Router) → image sipinter-frontend
+│   ├── Dockerfile                    # Multi-stage, output standalone Next.js
+│   ├── package.json / package-lock.json
+│   └── src/
+│       ├── app/                      # Routing App Router
+│       │   ├── (public)/             # Halaman publik (beranda)
+│       │   ├── (auth)/               # login, register (info: akun dibuat admin)
+│       │   └── (dashboard)/          # dashboard, exams, questions, answer-sheets, results
+│       ├── components/               # ui/ (shadcn), layout/ (sidebar), shared/
+│       ├── features/                 # Kode per fitur: auth, exams, questions, answer-sheets, ...
+│       ├── config/                   # Konfigurasi situs
+│       └── lib/                      # api-client.ts (satu-satunya pintu ke API), utils
 │
-├── services/                         # (rencana) Layanan non-Node
-│   └── ai-service/                   # Python + FastAPI
-│       ├── app/
-│       │   ├── main.py
-│       │   ├── routes/grading.py
-│       │   ├── ocr/                  # preprocessing.py, handwriting.py
-│       │   ├── grading/              # multiple_choice.py, short_answer.py, essay.py
-│       │   └── schemas/
-│       ├── models/                   # Bobot model (tidak di-commit)
-│       ├── tests/
-│       └── requirements.txt
+├── backend/                          # Express.js + TypeScript → image sipinter-backend
+│   ├── Dockerfile                    # Multi-stage: build tsc, runtime hanya dependency produksi
+│   ├── package.json / package-lock.json
+│   ├── .env.example                  # Konfigurasi development (salin ke backend/.env)
+│   ├── src/
+│   │   ├── app.ts                    # Merangkai middleware dan routes
+│   │   ├── server.ts                 # Titik masuk: baca env, buat pool DB, listen
+│   │   ├── config/                   # env.ts (validasi env), database.ts (pool, transaksi)
+│   │   ├── middlewares/              # auth, validate, origin-check, error-handler
+│   │   ├── lib/                      # http-error, cookies, rate-limiter, pg-errors, schemas
+│   │   ├── modules/                  # Satu folder per domain (lihat bagian 6)
+│   │   └── db/                       # Runner migrasi & seed, CLI pembuatan user
+│   ├── database/
+│   │   ├── migrations/               # 0001_*.sql, ... (berurutan, tidak diubah setelah diterapkan)
+│   │   ├── seeds/                    # Data contoh development/test
+│   │   ├── dev/init/                 # Skrip awal container Postgres lokal (membuat sipinter_test)
+│   │   └── scripts/                  # create-app-user.sql (user DB least-privilege untuk RDS)
+│   ├── tests/                        # Unit + integration test (Vitest, Supertest)
+│   ├── postman/                      # Koleksi Postman
+│   └── API.md                        # Dokumentasi endpoint
 │
-├── packages/shared/                  # (opsional) Tipe/skema bersama
-├── database/
-│   ├── migrations/                   # 0001_*.sql, 0002_*.sql, ... (berurutan, tidak diubah setelah diterapkan)
-│   ├── seeds/                        # Data contoh development/test
-│   └── dev/init/                     # Skrip awal container Postgres lokal (membuat sipinter_test)
-├── deploy/
-│   ├── scripts/                      # create-app-user.sql (user DB least-privilege untuk RDS)
-│   └── nginx/                        # (rencana) Konfigurasi Nginx
+├── nginx/                            # Reverse proxy → image sipinter-nginx
+│   ├── Dockerfile
+│   └── conf.d/sipinter.conf          # /api/* → backend, selain itu → frontend
+│
+├── services/ai-service/              # (rencana) Python + FastAPI: OCR dan penilaian
 ├── docs/                             # Situs dokumentasi (GitHub Pages / Jekyll)
+├── .github/workflows/
+│   ├── ci-cd.yml                     # Lint/test/build → push image ke GHCR → deploy ke EC2
+│   └── docs.yml                      # Publikasi docs/ ke GitHub Pages
+├── docker-compose.yml                # Stack PRODUKSI di EC2: nginx + frontend + backend
 ├── docker-compose.dev.yml            # PostgreSQL lokal, khusus development
-├── package.json                      # Workspaces + script root (dev, test, db:*)
-├── .env.example                      # Contoh konfigurasi (placeholder saja)
+├── .env.production.example           # Contoh konfigurasi backend produksi (placeholder saja)
+├── package.json                      # Script pembantu development (dev, test, db:*)
 └── README.md
 ```
 
-Folder bertanda *(rencana)* belum dibuat.
+Folder bertanda *(rencana)* belum dibuat. Migrasi SQL berada di dalam `backend/` agar ikut masuk ke image backend dan bisa dijalankan saat deploy.
 
 ## 6. Backend (Express.js)
 
 ### Modul
 
-Kode dikelompokkan per domain di `apps/api/src/modules/`:
+Kode dikelompokkan per domain di `backend/src/modules/`:
 
 | Modul | Endpoint | Isi |
 | --- | --- | --- |
@@ -191,7 +189,7 @@ Kode dikelompokkan per domain di `apps/api/src/modules/`:
 | `questions` | `/api/exams/:examId/questions` | CRUD soal + kunci jawaban |
 | `answer-sheets` | `/api/exams/:examId/answer-sheets`, `/api/answer-sheets` | Lembar jawaban, jawaban, nilai, verifikasi |
 
-Detail setiap endpoint: [`apps/api/API.md`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/apps/api/API.md).
+Detail setiap endpoint: [`backend/API.md`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/backend/API.md).
 
 ### Lapisan di dalam modul
 
@@ -267,10 +265,10 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 
 | File | Isi |
 | --- | --- |
-| `database/migrations/0001_initial_schema.sql` | Skema awal semua tabel, constraint, dan index |
-| `database/migrations/0002_auth_sessions.sql` | Constraint role & email, tabel `sessions` |
-| `database/migrations/0003_question_types_and_sheet_status.sql` | Nilai yang diizinkan untuk `question_type` dan `verification_status` |
-| `database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa, 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
+| `backend/database/migrations/0001_initial_schema.sql` | Skema awal semua tabel, constraint, dan index |
+| `backend/database/migrations/0002_auth_sessions.sql` | Constraint role & email, tabel `sessions` |
+| `backend/database/migrations/0003_question_types_and_sheet_status.sql` | Nilai yang diizinkan untuk `question_type` dan `verification_status` |
+| `backend/database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa, 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
 
 - Migrasi dijalankan berurutan, masing-masing dalam satu transaksi, dan dicatat di tabel `schema_migrations` beserta checksum. **File migrasi yang sudah diterapkan tidak boleh diubah**; perubahan skema selalu lewat file baru.
 - Seed mengosongkan tabel lalu mengisi ulang data contoh, dan menolak berjalan di produksi atau di AWS RDS.
@@ -287,31 +285,33 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 | SQL injection | Semua query berparameter; tidak ada penggabungan string dari input pengguna |
 | Validasi | Semua input divalidasi Zod di server |
 | Kebocoran error | Error tak terduga hanya `500 INTERNAL_ERROR`; detail hanya di log server |
-| Secret | Tidak di-commit; `.env.example` hanya berisi placeholder |
-| Database | User aplikasi least-privilege (`deploy/scripts/create-app-user.sql`), TLS `verify-full` ke RDS, RDS di subnet privat |
+| Secret | Tidak di-commit; `backend/.env.example` dan `.env.production.example` hanya berisi placeholder. Secret deploy disimpan di GitHub Actions secrets |
+| Database | User aplikasi least-privilege (`backend/database/scripts/create-app-user.sql`), TLS `verify-full` ke RDS, RDS di subnet privat |
 | Komunikasi antarlayanan *(rencana)* | AI service dan worker memakai token internal, bukan sesi pengguna |
 
 ## 10. Deployment
 
-Target produksi (belum diimplementasikan):
-
 ```text
-Internet ─HTTPS─▶ Nginx (EC2) ─┬─ /      ─▶ Next.js
-                               └─ /api/* ─▶ Express ──▶ AI Service (proses terpisah, port internal)
-                                               │
-                                               ├──▶ AWS RDS (subnet privat, hanya dari security group backend)
-                                               └──▶ AWS S3
+                       ┌──────────────────────── EC2 (Docker Compose) ────────────────────────┐
+Internet ─HTTP(S):80──▶│ nginx ─┬─ /      ─▶ frontend (Next.js :3000) ─┐ API_INTERNAL_URL     │
+                       │        └─ /api/* ─▶ backend  (Express :4000) ◀┘ http://backend:4000  │
+                       └──────────────────────────────────┬───────────────────────────────────┘
+                                                          ├──▶ AWS RDS (subnet privat, TLS verify-full)
+                                                          └──▶ AWS S3 (rencana)
 ```
 
-- Aplikasi dijalankan dengan Docker Compose produksi (Next.js, Express, AI service, Nginx). **PostgreSQL tidak dijalankan sebagai container di produksi**; memakai AWS RDS.
-- `docker-compose.dev.yml` hanya untuk database lokal saat development.
-- Konfigurasi development dan produksi dipisah (`NODE_ENV=production` mewajibkan TLS database dan `APP_ORIGIN`).
+- Tiga container terpisah: `nginx`, `frontend`, `backend` (`docker-compose.yml`). Hanya Nginx yang membuka port ke luar; frontend dan backend hanya bisa diakses di jaringan internal Docker.
+- **PostgreSQL tidak dijalankan sebagai container di produksi**; memakai AWS RDS. `docker-compose.dev.yml` hanya untuk database lokal saat development.
+- **CI/CD** (`.github/workflows/ci-cd.yml`): setiap pull request ke `main` menjalankan lint, typecheck, test (dengan PostgreSQL service), dan build. Setiap push ke `main` juga mem-build tiga image Docker di GitHub Actions, push ke GitHub Container Registry (`ghcr.io`) dengan tag commit SHA, lalu SSH ke EC2: `docker compose pull`, jalankan migrasi, `docker compose up -d`. Image di-build di GitHub, bukan di EC2, karena build Next.js terlalu berat untuk instance free tier.
+- Konfigurasi development dan produksi dipisah: `backend/.env` untuk lokal, `.env.production` di server (`NODE_ENV=production` mewajibkan TLS database dan `APP_ORIGIN`).
+
+Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
 
 ## 11. Status implementasi
 
 | Fase | Isi | Status |
 | --- | --- | --- |
-| 1 | Fondasi repository (workspaces, TypeScript, lint, test) | Selesai |
+| 1 | Fondasi repository (frontend/backend terpisah, TypeScript, lint, test) | Selesai |
 | 2 | Integrasi database (pool `pg`, TLS RDS, user least-privilege) | Selesai |
 | 3 | Manajemen skema (migrasi, seed) | Selesai |
 | 4 | Fondasi API (env, error handling, health check) | Selesai |
@@ -321,6 +321,6 @@ Internet ─HTTPS─▶ Nginx (EC2) ─┬─ /      ─▶ Next.js
 | 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Belum |
 | – | AI service (FastAPI), S3, queue/worker | Belum |
 | 9 | Integration & end-to-end testing | Belum |
-| 10 | Deployment (Docker, Nginx, HTTPS, backup) | Belum |
+| 10 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Sebagian (Docker, Nginx, CI/CD sudah; HTTPS dan backup belum) |
 
 [Kembali ke beranda](../index.html)

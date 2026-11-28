@@ -1,0 +1,47 @@
+# PRODUCTION stack for the EC2 instance: nginx -> frontend (Next.js) + backend (Express).
+# The database is AWS RDS (not a container here). Local development uses docker-compose.dev.yml.
+#
+# On the server, GitHub Actions copies this file to the app directory and writes `.env` with
+# IMAGE_PREFIX / IMAGE_TAG, then runs:  docker compose pull && docker compose up -d
+# Backend secrets live in `.env.production` next to this file (see .env.production.example).
+#
+# Local smoke test of the production images (builds instead of pulling):
+#   docker compose up -d --build
+name: sipinter
+
+services:
+  nginx:
+    image: ${IMAGE_PREFIX:-sipinter}-nginx:${IMAGE_TAG:-latest}
+    build: ./nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+  frontend:
+    image: ${IMAGE_PREFIX:-sipinter}-frontend:${IMAGE_TAG:-latest}
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      # Server Components call the API directly over the internal Docker network.
+      API_INTERNAL_URL: http://backend:4000
+    expose:
+      - "3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    image: ${IMAGE_PREFIX:-sipinter}-backend:${IMAGE_TAG:-latest}
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+    expose:
+      - "4000"

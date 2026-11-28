@@ -9,7 +9,7 @@ const app = createApp({
   corsOrigins: env.CORS_ORIGINS,
   appOrigin: env.APP_ORIGIN,
   sessionTtlHours: env.SESSION_TTL_HOURS,
-  secureCookies: env.NODE_ENV === "production",
+  secureCookies: env.SECURE_COOKIES,
   trustProxy: env.NODE_ENV === "production",
 });
 
