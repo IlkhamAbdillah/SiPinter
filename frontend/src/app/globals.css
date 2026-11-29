@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-inter-bold: var(--inter-bold-family);
+  --font-inter-extra-bold: var(--inter-extra-bold-family);
+  --font-inter-regular: var(--inter-regular-family);
+  --font-iosevka-charon-mono-bold: var(--iosevka-charon-mono-bold-family);
+}
+
 :root {
   --ink: #172421;
   --muted: #60716b;
