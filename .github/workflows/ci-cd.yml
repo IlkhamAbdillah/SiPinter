@@ -1,8 +1,10 @@
 name: CI/CD
 
-# Pull requests: lint, typecheck, test and build backend + frontend.
-# Push to main: the same checks, then build Docker images, push them to GHCR,
-# and deploy them to the EC2 instance over SSH.
+# Push to any branch and pull requests to main: lint, typecheck, test and
+# build backend + frontend. Only a push to main also builds Docker images,
+# pushes them to GHCR and deploys them to the EC2 instance over SSH.
+# Docs-only pushes skip this workflow (docs.yml publishes them). Pull requests
+# always run it, so required status checks never stay pending.
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions):
 #   EC2_HOST         public IP or DNS name of the instance
@@ -14,7 +16,10 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    paths-ignore:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -24,7 +29,9 @@ permissions:
 
 concurrency:
   group: ci-cd-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer commit on a branch or PR cancels the older run; main always finishes
+  # so a deploy is never interrupted halfway.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   backend:

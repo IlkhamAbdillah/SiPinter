@@ -13,9 +13,11 @@ File: `.github/workflows/ci-cd.yml`.
 
 | Pemicu | Job | Isi |
 | --- | --- | --- |
-| Pull request ke `main` | `backend`, `frontend` | `npm ci`, lint, typecheck, test (backend memakai PostgreSQL service di runner), build |
+| Push ke branch mana pun, pull request ke `main` | `backend`, `frontend` | `npm ci`, lint, typecheck, test (backend memakai PostgreSQL service di runner), build |
 | Push ke `main` | sama seperti di atas, lalu `images` | Build image `backend` dan `frontend` lalu push ke `ghcr.io/<owner>/<repo>-<service>` dengan tag commit SHA dan `latest` |
 | | `deploy` | SSH ke EC2, salin `docker-compose.yml`, `docker compose pull`, jalankan migrasi database, `docker compose up -d --wait`, reload nginx, hapus image lama |
+
+Push ke branch fitur hanya menjalankan pengecekan; tidak pernah mem-build image atau men-deploy. Push yang hanya mengubah `docs/` tidak menjalankan workflow ini (dokumentasi dipublikasikan oleh `docs.yml`), sedangkan pull request selalu menjalankannya. Jika ada commit baru di branch atau PR yang sama, run sebelumnya dibatalkan; run di `main` selalu diselesaikan.
 
 Jika satu test gagal, image tidak di-build dan server tidak disentuh. Image di-build di GitHub Actions, bukan di EC2, karena `next build` butuh RAM lebih dari yang dimiliki instance free tier.
 
