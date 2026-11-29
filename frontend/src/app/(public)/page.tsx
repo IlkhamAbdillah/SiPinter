@@ -1,21 +1,110 @@
+import Image from "next/image";
 import Link from "next/link";
+
+import { Button } from "@/components/layout/Button";
+import { extendedColor } from "@/utils/extendedColor";
 
 export default function HomePage() {
   return (
-    <main className="mx-auto grid min-h-[78vh] max-w-6xl items-center gap-12 px-6 py-16 md:grid-cols-[1.2fr_0.8fr]">
-      <section>
-        <p className="text-sm font-semibold uppercase tracking-wide text-emerald-800">Penilaian lebih teratur</p>
-        <h1 className="mt-4 max-w-2xl text-4xl font-semibold leading-tight md:text-5xl">Bantu dosen menilai ujian dengan lebih mudah.</h1>
-        <p className="mt-5 max-w-xl leading-7 text-[var(--muted)]">Kelola ujian, lembar jawaban, dan hasil penilaian mahasiswa dari satu tempat.</p>
-        <Link href="/login" className="mt-8 inline-block rounded-md bg-emerald-800 px-5 py-3 text-sm font-semibold text-white">Mulai menggunakan SiPinter</Link>
-      </section>
-      <section className="border-l-4 border-emerald-700 bg-white p-7 shadow-sm">
-        <p className="text-sm font-semibold text-emerald-900">Ringkasan penilaian</p>
-        <div className="mt-6 grid grid-cols-2 gap-4">
-          <div className="border border-[var(--line)] p-4"><p className="text-2xl font-semibold">12</p><p className="mt-1 text-sm text-slate-600">Ujian aktif</p></div>
-          <div className="border border-[var(--line)] p-4"><p className="text-2xl font-semibold">86%</p><p className="mt-1 text-sm text-slate-600">Lembar diperiksa</p></div>
+    <main
+      className="min-h-[calc(100vh-65px)] px-5 py-8 sm:px-8 sm:py-12"
+      style={{ backgroundColor: extendedColor.background.canvas }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-y-0 left-0 z-0 hidden w-[45vw] overflow-hidden lg:block"
+      >
+        <Image
+          src="/images/back-wave.webp"
+          alt=""
+          fill
+          priority
+          className="object-contain object-left-bottom"
+        />
+        <Image
+          src="/images/front-wave.webp"
+          alt=""
+          fill
+          priority
+          className="object-contain object-left-bottom"
+        />
+      </div>
+
+      <section
+        className="relative z-10 mx-auto grid min-h-[620px] overflow-hidden lg:grid-cols-2"
+        style={{ borderColor: extendedColor.border.default }}
+      >
+        <div className="lg:col-start-2">
+          <div
+            className="flex h-full min-h-[420px] flex-col justify-center rounded-[28px] px-7 py-10 sm:px-10 lg:px-14"
+            style={{ backgroundColor: extendedColor.action.primary }}
+          >
+            <h1
+              className="mt-5 font-iosevka-charon-mono-bold text-4xl leading-tight sm:text-5xl text-center"
+              style={{ color: extendedColor.auth.ivory }}
+            >
+              SiPinter
+            </h1>
+            <p
+              className="mt-5 font-inter-regular text-center leading-7"
+              style={{ color: extendedColor.auth.ivory }}
+            >
+              Kelola ujian, lembar jawaban, dan hasil penilaian mahasiswa dari
+              satu ruang kerja.
+            </p>
+
+            <div className="mt-8 flex flex-col items-center gap-4">
+              <form action="/login" method="get">
+                <Button variant="auth" size="auth" type="submit">
+                  Masuk
+                </Button>
+              </form>
+              {/* <Link
+                href="/register"
+                className="font-inter-regular text-sm underline decoration-white/60 underline-offset-4"
+                style={{ color: extendedColor.auth.ivory }}
+              >
+                Cara mendapatkan akun
+              </Link> */}
+            </div>
+
+            <div
+              className="flex justify-center mt-10 grid grid-cols-2 gap-3 border-t pt-6"
+              style={{
+                borderColor: `color-mix(in srgb, ${extendedColor.auth.ivory} 35%, transparent)`,
+              }}
+            >
+              <div>
+                <p
+                  className="font-inter-extra-bold text-2xl"
+                  style={{ color: extendedColor.auth.ivory }}
+                >
+                  12
+                </p>
+                <p
+                  className="mt-1 font-inter-regular text-xs"
+                  style={{ color: extendedColor.auth.ivory }}
+                >
+                  Ujian aktif
+                </p>
+              </div>
+              <div>
+                <p
+                  className="font-inter-extra-bold text-2xl"
+                  style={{ color: extendedColor.auth.ivory }}
+                >
+                  86%
+                </p>
+                <p
+                  className="mt-1 font-inter-regular text-xs"
+                  style={{ color: extendedColor.auth.ivory }}
+                >
+                  Lembar diperiksa
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-        <p className="mt-5 text-sm leading-6 text-slate-600">Satu alur untuk mengatur soal, memeriksa jawaban, dan melihat hasil.</p>
       </section>
     </main>
   );

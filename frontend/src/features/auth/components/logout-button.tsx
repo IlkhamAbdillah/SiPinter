@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiClient } from "@/lib/api-client";
+import { extendedColor } from "@/utils/extendedColor";
 
 export function LogoutButton() {
   const router = useRouter();
@@ -20,7 +21,13 @@ export function LogoutButton() {
   }
 
   return (
-    <button type="button" onClick={handleLogout} disabled={pending} className="text-sm text-slate-500 hover:text-slate-800 disabled:opacity-50">
+    <button
+      type="button"
+      onClick={handleLogout}
+      disabled={pending}
+      className="font-inter-regular text-[10px] transition-opacity hover:opacity-75 disabled:opacity-50"
+      style={{ color: extendedColor.auth.ivory }}
+    >
       {pending ? "Keluar..." : "Keluar"}
     </button>
   );

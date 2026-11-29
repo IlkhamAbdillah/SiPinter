@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { useState, type CSSProperties, type FormEvent } from "react";
+import { Button } from "@/components/layout/Button";
 import { ApiError, apiClient } from "@/lib/api-client";
+import { extendedColor } from "@/utils/extendedColor";
 import type { Credentials } from "../schemas/auth";
 
 function errorMessage(error: unknown): string {
@@ -26,6 +27,12 @@ export function LoginForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const inputStyle = {
+    backgroundColor: extendedColor.auth.ivory,
+    borderColor: extendedColor.border.default,
+    color: extendedColor.text.primary,
+    "--tw-ring-color": extendedColor.status.info,
+  } as CSSProperties & { "--tw-ring-color": string };
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,11 +52,65 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-      <label className="block text-sm font-medium">Email<input name="email" type="email" autoComplete="email" required className="mt-2 block w-full rounded-md border border-slate-300 px-3 py-2" placeholder="nama@kampus.ac.id" /></label>
-      <label className="block text-sm font-medium">Kata sandi<input name="password" type="password" autoComplete="current-password" required maxLength={128} className="mt-2 block w-full rounded-md border border-slate-300 px-3 py-2" placeholder="Kata sandi" /></label>
-      <Button type="submit" disabled={pending} className="w-full">{pending ? "Memeriksa..." : "Masuk"}</Button>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <form onSubmit={handleSubmit} className="mt-7 space-y-3">
+      <label className="block">
+        <span
+          className="font-iosevka-charon-mono-bold text-sm"
+          style={{ color: extendedColor.auth.ivory }}
+        >
+          Email
+        </span>
+        <input
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          className="mt-1 block w-full rounded-lg border px-3 py-2.5 font-inter-regular text-sm outline-none transition focus:ring-2"
+          style={inputStyle}
+          placeholder="nama@kampus.ac.id"
+        />
+      </label>
+      <label className="block">
+        <span
+          className="font-iosevka-charon-mono-bold text-sm"
+          style={{ color: extendedColor.auth.ivory }}
+        >
+          Kata sandi
+        </span>
+        <input
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          maxLength={128}
+          className="mt-1 block w-full rounded-lg border px-3 py-2.5 font-inter-regular text-sm outline-none transition focus:ring-2"
+          style={inputStyle}
+          placeholder="Kata sandi"
+        />
+      </label>
+      <div className="flex justify-center pt-1">
+        <Button
+          variant="auth"
+          size="sm"
+          type="submit"
+          disabled={pending}
+          className="w-full max-w-[200px]"
+        >
+          {pending ? "Memeriksa..." : "Masuk"}
+        </Button>
+      </div>
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg px-3 py-2 font-inter-regular text-sm"
+          style={{
+            backgroundColor: extendedColor.status["warning-surface"],
+            color: extendedColor.status.error,
+          }}
+        >
+          {error}
+        </p>
+      )}
     </form>
   );
 }
