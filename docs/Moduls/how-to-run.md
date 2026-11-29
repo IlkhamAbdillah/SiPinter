@@ -227,7 +227,7 @@ Jika pgAdmin berjalan di dalam Docker, pakai host `host.docker.internal`, bukan 
 
 ## 7. Menguji API dengan Postman atau curl
 
-Dokumentasi lengkap semua endpoint ada di [`backend/API.md`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/backend/API.md).
+Dokumentasi lengkap semua endpoint ada di [Dokumentasi API](api.html).
 
 **Konsep penting:** sebagian besar endpoint perlu login. API tidak memakai bearer token; setelah `POST /api/auth/login` berhasil, API mengirim **cookie sesi** (`sipinter_session`). Postman, curl (dengan cookie jar), dan browser mengirim cookie itu kembali secara otomatis di request berikutnya.
 

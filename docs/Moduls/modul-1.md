@@ -136,4 +136,4 @@ Generasi draf umpan balik naratif berbasis AI kontekstual yang otomatis disesuai
 
 ## SiPinter Lean Business Canvas
 
-![Lean Canvas](LeanCanvas.png)
+![Lean Canvas](images/LeanCanvas.png)

@@ -7,7 +7,7 @@ title: Arsitektur Sistem
 
 SiPinter (**Sistem Koreksi Jawaban Otomatis**) membantu dosen mengoreksi lembar jawaban ujian mahasiswa. Dosen mengunggah PDF hasil scan lembar jawaban; sistem membaca tulisan tangan (OCR), menilai setiap jawaban sesuai kunci jawaban, lalu dosen meninjau dan memverifikasi hasilnya.
 
-Dokumen ini menjelaskan arsitektur target, struktur repository, dan apa saja yang **sudah** maupun **belum** diimplementasikan. Cara menjalankan proyek ada di [Cara Menjalankan Proyek](how-to-run.html).
+Dokumen ini menjelaskan arsitektur target, struktur repository, dan apa saja yang **sudah** maupun **belum** diimplementasikan. Cara menjalankan proyek ada di [Cara Menjalankan Proyek](how-to-run.html); detail setiap endpoint ada di [Dokumentasi API](api.html).
 
 ## Daftar isi
 
@@ -27,7 +27,7 @@ Dokumen ini menjelaskan arsitektur target, struktur repository, dan apa saja yan
 
 ## 1. Gambaran umum
 
-![Arsitektur Sistem SiPinter](arsitektur-sistem.png)
+![Arsitektur Sistem SiPinter](images/arsitektur-sistem.png)
 
 Ringkasnya:
 
@@ -152,8 +152,7 @@ SiPinter/
 │   │   ├── dev/init/                 # Skrip awal container Postgres lokal (membuat sipinter_test)
 │   │   └── scripts/                  # create-app-user.sql (user DB least-privilege untuk RDS)
 │   ├── tests/                        # Unit + integration test (Vitest, Supertest)
-│   ├── postman/                      # Koleksi Postman
-│   └── API.md                        # Dokumentasi endpoint
+│   └── postman/                      # Koleksi Postman
 │
 ├── services/ai-service/              # (rencana) Python + FastAPI: OCR dan penilaian
 ├── docs/                             # Situs dokumentasi (GitHub Pages / Jekyll)
@@ -175,17 +174,17 @@ Folder bertanda *(rencana)* belum dibuat. Migrasi SQL berada di dalam `backend/`
 
 Kode dikelompokkan per domain di `backend/src/modules/`:
 
-| Modul | Endpoint | Isi |
-| --- | --- | --- |
-| `health` | `/api/health`, `/api/health/db` | Cek API hidup dan koneksi database |
-| `auth` | `/api/auth/login`, `/logout`, `/me` | Login, sesi, hashing password |
-| `users` | `/api/users` | Manajemen akun (admin saja) |
-| `students` | `/api/students` | Daftar mahasiswa (baca saja) |
-| `exams` | `/api/exams` | CRUD ujian + aturan kepemilikan |
-| `questions` | `/api/exams/:examId/questions` | CRUD soal + kunci jawaban |
-| `answer-sheets` | `/api/exams/:examId/answer-sheets`, `/api/answer-sheets` | Lembar jawaban, jawaban, nilai, verifikasi |
+| Modul | Isi |
+| --- | --- |
+| `health` | Cek API hidup dan koneksi database |
+| `auth` | Login, sesi, hashing password |
+| `users` | Manajemen akun (admin saja) |
+| `students` | Daftar mahasiswa (baca saja) |
+| `exams` | CRUD ujian + aturan kepemilikan |
+| `questions` | CRUD soal + kunci jawaban |
+| `answer-sheets` | Lembar jawaban, jawaban, nilai, verifikasi |
 
-Detail setiap endpoint: [`backend/API.md`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/backend/API.md).
+Daftar endpoint, body, contoh respons, dan kode error setiap modul ada di [Dokumentasi API](api.html).
 
 ### Lapisan di dalam modul
 
@@ -218,7 +217,7 @@ request
   └─ errorHandler ......... semua error → { "error": { code, message } }, tanpa detail SQL
 ```
 
-Format respons selalu sama: sukses `{ "data": ... }`, gagal `{ "error": { "code", "message", "details"? } }`.
+Format respons dan daftar kode error: [Dokumentasi API › Dasar](api.html#dasar).
 
 ## 7. Frontend (Next.js)
 
@@ -298,7 +297,7 @@ Internet ─HTTP(S):80──▶│ nginx ─┬─ /      ─▶ frontend (Next.
 
 - Tiga container terpisah: `nginx`, `frontend`, `backend` (`docker-compose.yml`). Nginx memakai image resmi `nginx:alpine`; konfigurasinya (`nginx/conf.d/`) dan sertifikat Let's Encrypt hanya ada di server, tidak di repository. Hanya Nginx yang membuka port ke luar; frontend dan backend hanya bisa diakses di jaringan internal Docker.
 - **PostgreSQL tidak dijalankan sebagai container di produksi**; memakai AWS RDS. `docker-compose.dev.yml` hanya untuk database lokal saat development.
-- **CI/CD** (`.github/workflows/ci-cd.yml`): setiap pull request ke `main` menjalankan lint, typecheck, test (dengan PostgreSQL service), dan build. Setiap push ke `main` juga mem-build image backend dan frontend di GitHub Actions, push ke GitHub Container Registry (`ghcr.io`) dengan tag commit SHA, lalu SSH ke EC2: `docker compose pull`, jalankan migrasi, `docker compose up -d`, lalu reload nginx. Image di-build di GitHub, bukan di EC2, karena build Next.js terlalu berat untuk instance free tier.
+- **CI/CD** (`.github/workflows/ci-cd.yml`): setiap push ke branch mana pun dan setiap pull request ke `main` menjalankan lint, typecheck, test (dengan PostgreSQL service), dan build. Setiap push ke `main` juga mem-build image backend dan frontend di GitHub Actions, push ke GitHub Container Registry (`ghcr.io`) dengan tag commit SHA, lalu SSH ke EC2: `docker compose pull`, jalankan migrasi, `docker compose up -d`, lalu reload nginx. Image di-build di GitHub, bukan di EC2, karena build Next.js terlalu berat untuk instance free tier.
 - Konfigurasi development dan produksi dipisah: `backend/.env` untuk lokal, `.env.production` di server (`NODE_ENV=production` mewajibkan TLS database dan `APP_ORIGIN`).
 
 Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).

@@ -8,7 +8,7 @@ Anggota 2: Monica Anastasya Dantina - 24/544527/TK/60525
 
 ## Arsitektur
 
-Dokumentasi lengkap: [Arsitektur Sistem](docs/Moduls/architecture.md) · [Cara Menjalankan Proyek](docs/Moduls/how-to-run.md) · [Deployment ke EC2](docs/Moduls/deployment.md) · [Dokumentasi API](backend/API.md).
+Dokumentasi lengkap: [Dokumentasi SiPinter](https://ilkhamabdillah.github.io/SiPinter/)
 
 Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing dengan `Dockerfile`:
 
@@ -19,7 +19,7 @@ Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing deng
 | `backend/database/` | Migrasi SQL (`migrations/0001_*.sql`, ...), seed, init Postgres lokal, dan `scripts/create-app-user.sql` (user least-privilege RDS) |
 | `docker-compose.yml` | Stack **produksi** di EC2: `nginx` (image resmi, konfigurasi di server) + `frontend` + `backend` |
 | `docker-compose.dev.yml` | PostgreSQL lokal **khusus development** |
-| `.github/workflows/ci-cd.yml` | CI (lint, typecheck, test, build) + CD (image ke GHCR → deploy ke EC2) setiap push ke `main` |
+| `.github/workflows/ci-cd.yml` | CI (lint, typecheck, test, build) di setiap branch dan PR + CD (image ke GHCR → deploy ke EC2) hanya saat push ke `main` |
 | `package.json` (root) | Hanya script pembantu development (`dev`, `test`, `db:*`) |
 
 Browser hanya berbicara dengan satu origin. Request ke `/api/*` diteruskan ke Express oleh Next.js (rewrite di `frontend/next.config.ts`) saat development, dan oleh Nginx saat produksi. Frontend tidak pernah terhubung langsung ke PostgreSQL.
@@ -138,7 +138,7 @@ docker exec sipinter-dev-postgres-1 psql -U sipinter -c "CREATE DATABASE sipinte
 
 ## Deployment
 
-Setiap push ke `main` menjalankan test, mem-build image `backend` dan `frontend`, push ke GitHub Container Registry, lalu men-deploy-nya ke EC2 lewat SSH (`docker compose pull` → migrasi → `docker compose up -d` → reload nginx). Persiapan EC2, secret GitHub yang dibutuhkan, dan catatan HTTPS: [Deployment ke EC2](docs/Moduls/deployment.md).
+Setiap push ke branch mana pun dan setiap pull request ke `main` menjalankan lint, typecheck, test, dan build. Setiap push ke `main` juga menjalankan test, mem-build image `backend` dan `frontend`, push ke GitHub Container Registry, lalu men-deploy-nya ke EC2 lewat SSH (`docker compose pull` → migrasi → `docker compose up -d` → reload nginx). Persiapan EC2, secret GitHub yang dibutuhkan, dan catatan HTTPS: [Deployment ke EC2](docs/Moduls/deployment.md).
 
 ## AWS RDS (catatan konfigurasi)
 
