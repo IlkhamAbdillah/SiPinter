@@ -21,6 +21,7 @@ nav_order: 1
 ## Dokumentasi Teknis
 
 - [Arsitektur Sistem](Moduls/architecture.html)
+- [Dokumentasi API](Moduls/api.html)
 - [Cara Menjalankan Proyek](Moduls/how-to-run.html)
 - [Deployment ke EC2](Moduls/deployment.html)
 

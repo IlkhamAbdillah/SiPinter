@@ -1,6 +1,8 @@
 # Dokumentasi API SiPinter
 
-Dokumentasi seluruh endpoint Express API (`backend`). Semua contoh di bawah diambil dari respons API sungguhan dengan data seed development.
+> Salinan dari [`docs/Moduls/api.md`](../docs/Moduls/api.md) (halaman situs dokumentasi). Jika mengubah salah satu, ubah keduanya.
+
+Dokumentasi seluruh endpoint Express API (`backend/`). Gambaran arsitektur backend (modul, lapisan, alur request) ada di [Arsitektur Sistem](../docs/Moduls/architecture.md#6-backend-expressjs). Semua contoh di bawah diambil dari respons API sungguhan dengan data seed development.
 
 - [Dasar](#dasar)
 - [Autentikasi](#autentikasi)

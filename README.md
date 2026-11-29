@@ -8,7 +8,7 @@ Anggota 2: Monica Anastasya Dantina - 24/544527/TK/60525
 
 ## Arsitektur
 
-Dokumentasi lengkap: [Arsitektur Sistem](docs/Moduls/architecture.md) · [Cara Menjalankan Proyek](docs/Moduls/how-to-run.md) · [Deployment ke EC2](docs/Moduls/deployment.md) · [Dokumentasi API](backend/API.md).
+Dokumentasi lengkap: [Dokumentasi SiPinter](https://ilkhamabdillah.github.io/SiPinter/)
 
 Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing dengan `Dockerfile`:
 
