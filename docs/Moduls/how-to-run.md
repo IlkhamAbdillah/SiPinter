@@ -17,7 +17,7 @@ Panduan ini menjalankan seluruh aplikasi di komputer Anda: database PostgreSQL (
 6. [Melihat database dengan pgAdmin](#6-melihat-database-dengan-pgadmin)
 7. [Menguji API dengan Postman atau curl](#7-menguji-api-dengan-postman-atau-curl)
 8. [Daftar perintah](#8-daftar-perintah)
-9. [Konfigurasi `.env`](#9-konfigurasi-env)
+9. [Konfigurasi `backend/.env`](#9-konfigurasi-backendenv)
 10. [Mematikan dan mereset](#10-mematikan-dan-mereset)
 11. [Troubleshooting](#11-troubleshooting)
 12. [Tanpa Docker / memakai AWS RDS](#12-tanpa-docker--memakai-aws-rds)
@@ -29,7 +29,7 @@ Panduan ini menjalankan seluruh aplikasi di komputer Anda: database PostgreSQL (
 | Kebutuhan | Versi | Untuk apa | Cek dengan |
 | --- | --- | --- | --- |
 | Node.js | 22.12 atau lebih baru | Menjalankan backend, frontend, dan script | `node -v` |
-| npm | ikut Node.js | Menginstal dependency (npm workspaces) | `npm -v` |
+| npm | ikut Node.js | Menginstal dependency | `npm -v` |
 | Docker | Docker Desktop atau Docker Engine | Menjalankan PostgreSQL lokal | `docker --version` |
 | Git | – | Mengambil kode | `git --version` |
 
@@ -48,8 +48,8 @@ Port yang dipakai:
 Dari folder root repository:
 
 ```bash
-cp .env.example .env     # 1. buat file konfigurasi
-npm install              # 2. instal dependency semua workspace
+cp backend/.env.example backend/.env     # 1. buat file konfigurasi
+npm install              # 2. instal dependency root, backend, dan frontend
 npm run db:up            # 3. nyalakan PostgreSQL di Docker
 npm run db:migrate       # 4. buat tabel
 npm run db:seed          # 5. isi data contoh
@@ -67,15 +67,15 @@ git clone https://github.com/IlkhamAbdillah/SiPinter.git
 cd SiPinter
 ```
 
-Semua perintah berikutnya dijalankan dari folder root ini, bukan dari `apps/api` atau `apps/web`.
+Semua perintah berikutnya dijalankan dari folder root ini (script root meneruskannya ke `backend/` atau `frontend/`).
 
 ### 3.2 Buat file `.env`
 
 ```bash
-cp .env.example .env
+cp backend/.env.example backend/.env
 ```
 
-**Apa yang terjadi:** `.env` berisi konfigurasi yang dibaca backend dan script database: URL database, port API, origin web, durasi sesi, dan URL database test. Nilai default di `.env.example` sudah cocok dengan database Docker lokal, jadi tidak perlu diubah. File `.env` tidak di-commit ke Git (ada di `.gitignore`) karena bisa berisi password.
+**Apa yang terjadi:** `backend/.env` berisi konfigurasi yang dibaca backend dan script database: URL database, port API, origin web, durasi sesi, dan URL database test. Nilai default di `backend/.env.example` sudah cocok dengan database Docker lokal, jadi tidak perlu diubah. File `.env` tidak di-commit ke Git (ada di `.gitignore`) karena bisa berisi password.
 
 ### 3.3 Instal dependency
 
@@ -83,7 +83,9 @@ cp .env.example .env
 npm install
 ```
 
-**Apa yang terjadi:** npm membaca `package.json` di root yang mendaftarkan dua *workspace*, `apps/web` dan `apps/api`. Dependency keduanya diinstal sekaligus ke satu folder `node_modules` di root, dan versinya dikunci oleh `package-lock.json` agar semua anggota tim memakai versi yang sama.
+**Apa yang terjadi:** `frontend/` dan `backend/` adalah dua proyek npm terpisah, masing-masing dengan `node_modules` dan `package-lock.json` sendiri (agar bisa di-build sebagai image Docker terpisah). `npm install` di root hanya memasang `concurrently` untuk `npm run dev`, lalu script `postinstall` otomatis menjalankan `npm install` di `backend/` dan `frontend/`. Versi dependency dikunci oleh `package-lock.json` masing-masing agar semua anggota tim memakai versi yang sama.
+
+Menambah dependency harus dari folder proyeknya, mis. `npm install multer --prefix backend` atau `cd frontend && npm install zod`.
 
 ### 3.4 Nyalakan database
 
@@ -95,7 +97,7 @@ npm run db:up
 
 - Docker mengunduh image `postgres:17-alpine` (hanya pertama kali) lalu membuat container `sipinter-dev-postgres-1` yang berjalan di background.
 - Database `sipinter` dibuat dengan user `sipinter` / password `sipinter_dev_password`. Kredensial ini **khusus lokal**.
-- Saat volume data pertama kali dibuat, skrip `database/dev/init/01-create-test-database.sql` juga membuat database kedua, `sipinter_test`, khusus untuk test otomatis.
+- Saat volume data pertama kali dibuat, skrip `backend/database/dev/init/01-create-test-database.sql` juga membuat database kedua, `sipinter_test`, khusus untuk test otomatis.
 - Data disimpan di Docker volume, jadi tetap ada walau container dimatikan.
 - `--wait` membuat perintah menunggu sampai PostgreSQL benar-benar siap (health check `pg_isready`).
 - Port hanya dibuka di `127.0.0.1:5433`, sehingga database tidak bisa diakses dari jaringan lain.
@@ -108,7 +110,7 @@ Cek: `docker ps` harus menampilkan `sipinter-dev-postgres-1` dengan status `heal
 npm run db:migrate
 ```
 
-**Apa yang terjadi:** script `apps/api/src/db/migrate.ts` membaca semua file di `database/migrations/` sesuai urutan nama (`0001_...`, `0002_...`, `0003_...`), lalu:
+**Apa yang terjadi:** script `backend/src/db/migrate.ts` membaca semua file di `backend/database/migrations/` sesuai urutan nama (`0001_...`, `0002_...`, `0003_...`), lalu:
 
 1. Mengambil *advisory lock*, agar dua proses tidak bisa migrasi bersamaan.
 2. Melewati file yang sudah tercatat di tabel `schema_migrations`.
@@ -132,7 +134,7 @@ Aman dijalankan berulang kali; jika tidak ada migrasi baru, tidak ada yang berub
 npm run db:seed
 ```
 
-**Apa yang terjadi:** script `apps/api/src/db/seed.ts` menjalankan `database/seeds/0001_dev_data.sql` dalam satu transaksi:
+**Apa yang terjadi:** script `backend/src/db/seed.ts` menjalankan `backend/database/seeds/0001_dev_data.sql` dalam satu transaksi:
 
 1. **Mengosongkan semua tabel** (`TRUNCATE ... RESTART IDENTITY`), sehingga id kembali mulai dari 1.
 2. Mengisi 3 akun, 10 mahasiswa, 3 ujian, 15 soal beserta kunci jawaban, 6 lembar jawaban beserta jawaban dan nilainya.
@@ -157,8 +159,8 @@ npm run dev
 
 | Proses | Perintah sebenarnya | Penjelasan |
 | --- | --- | --- |
-| `[api]` | `tsx watch src/server.ts` di `apps/api` | Menjalankan Express di port 4000. `tsx` menjalankan TypeScript langsung tanpa build; `watch` me-restart server setiap kali file berubah. Saat start, API memvalidasi isi `.env` dan berhenti dengan pesan jelas jika ada yang salah. |
-| `[web]` | `next dev` di `apps/web` | Menjalankan Next.js di port 3000 dengan hot reload. Request ke `/api/*` diteruskan (rewrite) ke `http://localhost:4000`. |
+| `[api]` | `tsx watch src/server.ts` di `backend` | Menjalankan Express di port 4000. `tsx` menjalankan TypeScript langsung tanpa build; `watch` me-restart server setiap kali file berubah. Saat start, API memvalidasi isi `.env` dan berhenti dengan pesan jelas jika ada yang salah. |
+| `[web]` | `next dev` di `frontend` | Menjalankan Next.js di port 3000 dengan hot reload. Request ke `/api/*` diteruskan (rewrite) ke `http://localhost:4000`. |
 
 Biarkan terminal ini tetap terbuka. Tekan `Ctrl+C` untuk menghentikan keduanya.
 
@@ -202,7 +204,7 @@ npm run build        # build produksi api dan web
 Menjalankan satu file test saja:
 
 ```bash
-npm test -w @sipinter/api -- tests/exams.integration.test.ts
+npm test --prefix backend -- tests/exams.integration.test.ts
 ```
 
 ## 6. Melihat database dengan pgAdmin
@@ -225,14 +227,14 @@ Jika pgAdmin berjalan di dalam Docker, pakai host `host.docker.internal`, bukan 
 
 ## 7. Menguji API dengan Postman atau curl
 
-Dokumentasi lengkap semua endpoint ada di [`apps/api/API.md`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/apps/api/API.md).
+Dokumentasi lengkap semua endpoint ada di [Dokumentasi API](api.html).
 
 **Konsep penting:** sebagian besar endpoint perlu login. API tidak memakai bearer token; setelah `POST /api/auth/login` berhasil, API mengirim **cookie sesi** (`sipinter_session`). Postman, curl (dengan cookie jar), dan browser mengirim cookie itu kembali secara otomatis di request berikutnya.
 
 ### Postman
 
 1. Pastikan `npm run dev` (atau `npm run dev:api`) sedang berjalan.
-2. Di **Postman Desktop**: **Import** → `apps/api/postman/SiPinter.postman_collection.json`.
+2. Di **Postman Desktop**: **Import** → `backend/postman/SiPinter.postman_collection.json`.
 3. Jalankan **1. Auth → Login (dosen)**. Cookie tersimpan otomatis (lihat tombol **Cookies**).
 4. Jalankan request lain, atau klik kanan koleksi → **Run collection**. Folder 0–6 membuat data uji coba lalu menghapusnya lagi.
 
@@ -259,10 +261,10 @@ Semua dijalankan dari root repository.
 | --- | --- |
 | `npm run dev` | Jalankan API (4000) dan web (3000) bersamaan |
 | `npm run dev:api` / `npm run dev:web` | Jalankan salah satunya saja |
-| `npm run build` | Build produksi semua workspace |
+| `npm run build` | Build produksi backend dan frontend |
 | `npm test` | Semua test |
-| `npm run lint` | ESLint semua workspace |
-| `npm run typecheck` | Cek tipe TypeScript semua workspace |
+| `npm run lint` | ESLint backend dan frontend |
+| `npm run typecheck` | Cek tipe TypeScript backend dan frontend |
 | `npm run db:up` | Nyalakan PostgreSQL lokal (Docker) |
 | `npm run db:down` | Matikan PostgreSQL lokal, data tetap ada |
 | `npm run db:down -- -v` | Matikan **dan hapus seluruh data** lokal |
@@ -270,11 +272,13 @@ Semua dijalankan dari root repository.
 | `npm run db:seed` | Kosongkan tabel dan isi ulang data contoh |
 | `npm run user:create -- --name "Nama" --email a@kampus.ac.id --role admin` | Buat akun baru; password ditanyakan tanpa ditampilkan |
 
-## 9. Konfigurasi `.env`
+## 9. Konfigurasi `backend/.env`
 
 | Variabel | Default | Fungsi |
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Mode aplikasi. `production` mengaktifkan aturan lebih ketat (TLS database wajib, cookie `Secure`) |
+| `SECURE_COOKIES` | `true` di produksi, `false` selainnya | Cookie sesi hanya lewat HTTPS. Set `false` **hanya** untuk deploy sementara lewat HTTP biasa |
+| `MIGRATION_DATABASE_URL` | – | Koneksi role pemilik schema, hanya dipakai `db:migrate` (produksi). Jika kosong memakai `DATABASE_URL` |
 | `PORT` | `4000` | Port Express API |
 | `APP_ORIGIN` | `http://localhost:3000` | Origin web. Request POST/PATCH/DELETE dari origin lain ditolak (proteksi CSRF) |
 | `CORS_ORIGINS` | kosong | Origin lain yang boleh memanggil API langsung dari browser. Kosongkan untuk development |
@@ -284,9 +288,9 @@ Semua dijalankan dari root repository.
 | `DATABASE_SSL_CA_PATH` | – | Path CA bundle RDS, wajib untuk `verify-full` |
 | `DATABASE_POOL_MAX` | `10` | Jumlah maksimal koneksi database bersamaan |
 | `TEST_DATABASE_URL` | database `sipinter_test` lokal | Database untuk integration test; **namanya wajib berakhiran `_test`** karena isinya dihapus |
-| `API_INTERNAL_URL` | `http://localhost:4000` | Alamat API yang dipakai Next.js dari sisi server. Set di environment atau `apps/web/.env.local`, bukan di `.env` root |
+| `API_INTERNAL_URL` | `http://localhost:4000` | Alamat API yang dipakai Next.js dari sisi server. Set di environment atau `frontend/.env.local`, bukan di `backend/.env` |
 
-Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`.
+Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. Konfigurasi produksi di EC2 memakai `.env.production`; lihat [Deployment ke EC2](deployment.html).
 
 ## 10. Mematikan dan mereset
 
@@ -301,7 +305,7 @@ Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`.
 
 | Gejala | Penyebab & solusi |
 | --- | --- |
-| `Invalid environment configuration` saat API start | Ada variabel `.env` yang salah atau hilang. Pesan error menyebut variabelnya; bandingkan dengan `.env.example` |
+| `Invalid environment configuration` saat API start | Ada variabel `.env` yang salah atau hilang. Pesan error menyebut variabelnya; bandingkan dengan `backend/.env.example` |
 | `ECONNREFUSED 127.0.0.1:5433` / `/api/health/db` mengembalikan `503` | Database belum menyala. Jalankan `npm run db:up`, cek `docker ps` |
 | `relation "users" does not exist` | Migrasi belum dijalankan: `npm run db:migrate` |
 | Login gagal dengan akun seed | Seed belum dijalankan atau data sudah diubah: `npm run db:seed` |
@@ -319,13 +323,13 @@ Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`.
 
 Docker hanya dipakai untuk menyediakan PostgreSQL lokal. Alternatifnya:
 
-- **PostgreSQL langsung di WSL/Linux** (`sudo apt install postgresql`): buat database `sipinter` dan `sipinter_test`, lalu sesuaikan `DATABASE_URL` dan `TEST_DATABASE_URL` di `.env`. Lewati `npm run db:up`.
+- **PostgreSQL langsung di WSL/Linux** (`sudo apt install postgresql`): buat database `sipinter` dan `sipinter_test`, lalu sesuaikan `DATABASE_URL` dan `TEST_DATABASE_URL` di `backend/.env`. Lewati `npm run db:up`.
 - **AWS RDS**: bisa, tetapi perhatikan:
   - Pakai database terpisah untuk test (nama berakhiran `_test`), karena test menghapus seluruh isinya.
   - RDS sebaiknya tidak publik. Akses dari laptop lewat SSH tunnel melalui EC2: `ssh -i key.pem -N -L 5434:<endpoint-rds>:5432 ec2-user@<ip-ec2>`, lalu pakai `localhost:5434` dengan `DATABASE_SSL=require`.
   - Jika terhubung langsung ke endpoint RDS, pakai `DATABASE_SSL=verify-full` dan `DATABASE_SSL_CA_PATH`.
   - `db:seed` ditolak untuk host RDS kecuali `ALLOW_RDS_SEED=true`. Hanya lakukan itu pada database yang boleh dihapus. Lewat SSH tunnel, host terlihat sebagai `localhost`, sehingga pengaman ini **tidak aktif**.
-  - Migrasi dijalankan dengan user pemilik schema (master); aplikasi memakai user least-privilege (`deploy/scripts/create-app-user.sql`). Detailnya di bagian "AWS RDS" pada `README.md`.
+  - Migrasi dijalankan dengan user pemilik schema (master); aplikasi memakai user least-privilege (`backend/database/scripts/create-app-user.sql`). Detailnya di bagian "AWS RDS" pada `README.md`.
 
 Untuk development sehari-hari, database lokal lebih cepat, gratis, dan aman untuk dihapus. RDS dipakai untuk aplikasi yang di-deploy.
 

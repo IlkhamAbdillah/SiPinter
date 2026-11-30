@@ -1,5 +1,21 @@
+node_modules/
+.next/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+.env*
+idea.md
+CLAUDE.md
+!.env*.example
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local-only
 /context
 /.kiro
+
 # ML: student scans and results never go in git
 /ml/data/
 /ml/results/
