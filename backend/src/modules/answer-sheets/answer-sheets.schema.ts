@@ -16,3 +16,12 @@ export const updateAnswerSheetSchema = z.object({
 
 export type CreateAnswerSheetInput = z.infer<typeof createAnswerSheetSchema>;
 export type UpdateAnswerSheetInput = z.infer<typeof updateAnswerSheetSchema>;
+
+/** Text fields of the multipart upload. */
+export const uploadFieldsSchema = z.object({
+  // Replace files of students who already have one (never a verified sheet).
+  replace: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+});

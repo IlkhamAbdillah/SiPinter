@@ -1,6 +1,7 @@
 # LOCAL DEVELOPMENT ONLY.
 # Starts a throwaway PostgreSQL that mirrors the AWS RDS engine version closely enough
-# for development and tests. Production uses AWS RDS and must not run this container.
+# for development and tests, plus an S3-compatible mock (bucket `sipinter-dev`) for uploads.
+# Production uses AWS RDS and S3 and must not run these containers.
 #
 #   npm run db:up            # start (waits until healthy)
 #   npm run db:down          # stop, keep data
@@ -29,5 +30,19 @@ services:
       timeout: 3s
       retries: 10
 
+  # S3 mock for uploads (no real AWS needed). Accepts any access key; see backend/.env.example.
+  s3:
+    image: adobe/s3mock:5
+    restart: unless-stopped
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: sipinter-dev
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /s3mockroot
+    ports:
+      - "127.0.0.1:${DEV_S3_PORT:-9090}:9090"
+    volumes:
+      - s3-data:/s3mockroot
+
 volumes:
   postgres-data:
+  s3-data:

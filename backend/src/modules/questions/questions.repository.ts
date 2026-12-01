@@ -4,6 +4,7 @@ import type { Question } from "./questions.types.js";
 
 const QUESTION_QUERY = `
   SELECT q.question_id, q.exam_id, q.question_number, q.question_type, q.question_text,
+         q.points::float8 AS points,
          CASE WHEN k.answer_key_id IS NULL THEN NULL
               ELSE json_build_object('correct_answer', k.correct_answer, 'keywords', k.keywords)
          END AS answer_key
@@ -31,9 +32,9 @@ export async function insertQuestion(
   input: Omit<CreateQuestionInput, "answer_key">,
 ): Promise<number> {
   const { rows } = await db.query<{ question_id: number }>(
-    `INSERT INTO questions (exam_id, question_number, question_type, question_text)
-     VALUES ($1, $2, $3, $4) RETURNING question_id`,
-    [examId, input.question_number, input.question_type, input.question_text],
+    `INSERT INTO questions (exam_id, question_number, question_type, question_text, points)
+     VALUES ($1, $2, $3, $4, $5) RETURNING question_id`,
+    [examId, input.question_number, input.question_type, input.question_text, input.points],
   );
   return rows[0]!.question_id;
 }
@@ -49,9 +50,17 @@ export async function updateQuestion(
     `UPDATE questions
         SET question_number = COALESCE($3, question_number),
             question_type = COALESCE($4, question_type),
-            question_text = COALESCE($5, question_text)
+            question_text = COALESCE($5, question_text),
+            points = COALESCE($6, points)
       WHERE exam_id = $1 AND question_id = $2`,
-    [examId, questionId, input.question_number ?? null, input.question_type ?? null, input.question_text ?? null],
+    [
+      examId,
+      questionId,
+      input.question_number ?? null,
+      input.question_type ?? null,
+      input.question_text ?? null,
+      input.points ?? null,
+    ],
   );
   return rowCount === 1;
 }

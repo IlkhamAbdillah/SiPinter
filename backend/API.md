@@ -11,7 +11,10 @@ Dokumentasi seluruh endpoint Express API (`backend/`). Gambaran arsitektur backe
 - [Students](#students)
 - [Exams](#exams)
 - [Questions](#questions)
+- [Kunci jawaban (CSV)](#kunci-jawaban-csv)
+- [Soal (PDF)](#soal-pdf)
 - [Answer sheets & hasil](#answer-sheets--hasil)
+- [Upload lembar jawaban (PDF/ZIP)](#upload-lembar-jawaban-pdfzip)
 - [Kode error](#kode-error)
 - [Testing dengan Postman](#testing-dengan-postman)
 
@@ -20,7 +23,7 @@ Dokumentasi seluruh endpoint Express API (`backend/`). Gambaran arsitektur backe
 | | |
 | --- | --- |
 | Base URL (development) | `http://localhost:4000` (langsung ke Express) atau `http://localhost:3000` (lewat Next.js, diteruskan ke Express) |
-| Format body | JSON (`Content-Type: application/json`), maksimal 1 MB |
+| Format body | JSON (`Content-Type: application/json`), maksimal 1 MB. Upload file memakai `multipart/form-data` dengan field `file` |
 | Autentikasi | Cookie sesi `sipinter_session` (produksi: `__Host-sipinter_session`) yang diset oleh `POST /api/auth/login` |
 
 Semua respons sukses dibungkus `data`:
@@ -58,7 +61,9 @@ Semua respons gagal memakai bentuk yang sama:
 | `verification_status` | `pending` (belum ditinjau dosen), `verified` (sudah ditinjau) |
 | `exam_date` | Tanggal `YYYY-MM-DD` |
 | `score` | Angka 0–100, atau `null` jika belum dinilai |
-| `student_id` | NIM mahasiswa (string) |
+| `student_id` | NIM mahasiswa (string, dicocokkan persis: `01` ≠ `1`) |
+| `exam_code` | Kode ujian: 3–30 huruf kecil dan angka, tanpa `_`. Unik di seluruh sistem |
+| `points` | Bobot soal: > 0, maks. 1000, maks. 2 desimal (default 1) |
 
 ---
 
@@ -137,7 +142,7 @@ Perlu login. Daftar mahasiswa (tanpa email), urut NIM. Dipakai untuk memilih pem
 ```json
 {
   "data": [
-    { "student_id": "240001", "name": "Muhammad Rizky", "study_program": "Informatika", "enrollment_year": 2024 }
+    { "student_id": "01", "name": "Mahasiswa 01", "study_program": "Informatika", "enrollment_year": 2024 }
   ]
 }
 ```
@@ -156,24 +161,42 @@ Objek ujian:
   "lecturer_id": 1,
   "exam_name": "Ujian Basis Data",
   "exam_date": "2026-10-01",
+  "exam_code": "basdat2026",
+  "question_types": ["multiple_choice", "essay"],
   "lecturer_name": "Budi Santoso",
+  "question_paper": { "filename": "Soal UTS.pdf", "uploaded_at": "2026-12-01T09:59:30.959+07:00" },
   "question_count": 5,
+  "total_points": 5,
   "answer_sheet_count": 3,
   "graded_count": 3
 }
 ```
 
-`graded_count` = jumlah lembar jawaban yang sudah punya nilai.
+- `exam_code`: nama file upload lembar jawaban diawali kode ini (`basdat2026_01.pdf`, `basdat2026.zip`). Input diubah ke huruf kecil. `null` untuk ujian lama yang dibuat sebelum ada kode; upload lembar jawaban ditolak sampai kodenya diisi.
+- `question_types`: format soal yang dicentang dosen. Soal (lewat CSV maupun endpoint soal) hanya boleh bertipe ini.
+- `question_paper`: PDF soal, atau `null`. Lokasi file di S3 tidak pernah dikirim.
+- `total_points`: jumlah bobot semua soal. `graded_count`: jumlah lembar jawaban yang sudah punya nilai.
 
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
 | `GET /api/exams` | – | `200` array ujian | Dosen: ujian miliknya. Admin: semua. Urut tanggal terbaru |
-| `POST /api/exams` | `{ "exam_name", "exam_date" }` | `201` ujian | Pemilik = user yang login |
+| `POST /api/exams` | `{ "exam_name", "exam_date", "exam_code", "question_types" }` | `201` ujian | Pemilik = user yang login |
 | `GET /api/exams/:examId` | – | `200` ujian | |
-| `PATCH /api/exams/:examId` | `{ "exam_name"?, "exam_date"? }` (minimal satu) | `200` ujian | |
-| `DELETE /api/exams/:examId` | – | `204` | Ikut menghapus soal, kunci, lembar jawaban, jawaban, dan nilai ujian ini |
+| `PATCH /api/exams/:examId` | field yang sama, opsional (minimal satu) | `200` ujian | Mengganti kode tidak memindahkan file yang sudah diunggah |
+| `DELETE /api/exams/:examId` | – | `204` | Ikut menghapus soal, kunci, lembar jawaban, jawaban, nilai, **dan semua file ujian di S3** |
 
-Error: `404 EXAM_NOT_FOUND`, `400 VALIDATION_ERROR`.
+Contoh body `POST`:
+
+```json
+{
+  "exam_name": "UTS Rekayasa Data 2026",
+  "exam_date": "2026-12-10",
+  "exam_code": "utsrekdat2026",
+  "question_types": ["multiple_choice", "essay"]
+}
+```
+
+Error: `404 EXAM_NOT_FOUND`, `400 VALIDATION_ERROR`, `409 EXAM_CODE_TAKEN` (kode sudah dipakai ujian lain, milik siapa pun), `409 QUESTION_TYPE_IN_USE` (`PATCH` menghapus tipe yang masih dipakai soal; `details.question_types` berisi tipe tersebut).
 
 ---
 
@@ -190,6 +213,7 @@ Objek soal:
   "question_number": 1,
   "question_type": "essay",
   "question_text": "Jelaskan perbedaan primary key dan foreign key.",
+  "points": 1,
   "answer_key": {
     "correct_answer": "Primary key mengidentifikasi baris secara unik, sedangkan foreign key mereferensikan key pada tabel lain.",
     "keywords": "primary key,foreign key,unik,referensi"
@@ -214,25 +238,107 @@ Body `POST`:
   "question_number": 1,
   "question_type": "multiple_choice",
   "question_text": "Perintah SQL untuk mengambil data adalah ...",
+  "points": 2.5,
   "answer_key": { "correct_answer": "B", "keywords": null }
 }
 ```
 
 - `answer_key` opsional. Soal dan kuncinya disimpan dalam satu transaksi: jika salah satu gagal, keduanya batal.
-- `correct_answer` maksimal 255 karakter; `keywords` opsional (string kosong dianggap `null`).
+- `question_type` harus salah satu `question_types` ujian.
+- `points` opsional (default 1).
+- `correct_answer` maksimal 10.000 karakter; untuk `multiple_choice` harus satu huruf `A`–`E` (disimpan huruf besar). `keywords` opsional, maksimal 2.000 karakter (string kosong dianggap `null`).
 
 Body `PATCH` (semua opsional, minimal satu):
 
-- `question_number`, `question_type`, `question_text`: diganti jika dikirim.
+- `question_number`, `question_type`, `question_text`, `points`: diganti jika dikirim.
 - `answer_key`: objek → mengganti kunci jawaban; `null` → menghapus kunci; tidak dikirim → tidak berubah.
 
-Error: `404 EXAM_NOT_FOUND`, `404 QUESTION_NOT_FOUND`, `409 QUESTION_NUMBER_TAKEN` (nomor soal sudah dipakai di ujian ini), `400 VALIDATION_ERROR`.
+Error: `404 EXAM_NOT_FOUND`, `404 QUESTION_NOT_FOUND`, `409 QUESTION_NUMBER_TAKEN` (nomor soal sudah dipakai di ujian ini), `422 QUESTION_TYPE_NOT_ENABLED`, `422 INVALID_CHOICE`, `400 VALIDATION_ERROR`.
+
+---
+
+## Kunci jawaban (CSV)
+
+Cara utama mengisi soal: dosen mengunduh template, mengisinya di Excel, lalu mengunggahnya. Perlu login dan akses ke ujiannya.
+
+| Method & path | Body | Sukses |
+| --- | --- | --- |
+| `GET /api/exams/:examId/answer-key/template` | – | `200` file `text/csv` (`<kode>_kunci.csv`), **bukan JSON** |
+| `POST /api/exams/:examId/answer-key` | `multipart/form-data`, field `file` (CSV, maks. 1 MB) | `201` ringkasan + daftar soal |
+
+Template hanya berisi header (UTF-8 dengan BOM, pemisah `;`):
+
+```csv
+nomor;tipe;pertanyaan;kunci_jawaban;bobot;kata_kunci
+1;pilgan;Apa kepanjangan ETL?;B;1;
+2;isian;Bahasa query basis data relasional?;SQL;2,5;sql, structured query language
+3;uraian;Jelaskan perbedaan data warehouse dan data lake.;Data warehouse menyimpan ...;10;skema, terstruktur
+```
+
+| Kolom | Isi |
+| --- | --- |
+| `nomor` | Wajib. Bilangan bulat ≥ 1, unik |
+| `tipe` | Wajib. `pilgan`, `isian`, atau `uraian` (juga diterima: `multiple_choice`, `short_answer`, `essay`). Harus tipe yang dicentang di ujian |
+| `pertanyaan` | Wajib, maks. 10.000 karakter |
+| `kunci_jawaban` | Wajib. Pilgan: satu huruf `A`–`E` |
+| `bobot` | Opsional (kosong = 1). Koma desimal diterima (`2,5`) |
+| `kata_kunci` | Opsional, dipisah koma. Diabaikan untuk pilgan |
+
+- Pemisah `;`, `,` atau tab dideteksi dari baris header. Header tidak membedakan huruf besar/kecil dan boleh memakai spasi (`Kunci Jawaban`). Teks UTF-8 (dengan/tanpa BOM) dan Windows-1252 (Excel "CSV" biasa) diterima. Baris kosong diabaikan.
+- **Semua atau tidak sama sekali.** Jika ada baris salah, tidak ada yang disimpan dan respons `422 INVALID_ANSWER_KEY` berisi daftar kesalahan per baris (maks. 100):
+
+  ```json
+  {
+    "error": {
+      "code": "INVALID_ANSWER_KEY",
+      "message": "Some rows of the answer key are invalid",
+      "details": {
+        "errors": [{ "row": 2, "column": "kunci_jawaban", "code": "INVALID_CHOICE", "message": "Multiple-choice answer key must be one letter from A to E" }]
+      }
+    }
+  }
+  ```
+
+  Kode per baris: `INVALID_NUMBER`, `DUPLICATE_NUMBER`, `INVALID_TYPE`, `TYPE_NOT_ENABLED`, `MISSING_QUESTION`, `MISSING_ANSWER`, `INVALID_CHOICE`, `INVALID_POINTS`, `TOO_LONG`.
+- Jika valid, **seluruh** soal dan kunci jawaban ujian diganti isi CSV dalam satu transaksi.
+- Ditolak `409 EXAM_ALREADY_GRADED` jika sudah ada lembar jawaban yang dinilai (jawaban mahasiswa terikat ke soal lama).
+
+Respons sukses:
+
+```json
+{
+  "data": {
+    "question_count": 3,
+    "by_type": { "multiple_choice": 1, "short_answer": 1, "essay": 1 },
+    "total_points": 13.5,
+    "questions": [{ "question_id": 16, "question_number": 1, "question_type": "multiple_choice", "points": 1, "...": "..." }]
+  }
+}
+```
+
+Error lain: `422 INVALID_CSV_HEADER` (`details.missing` = kolom wajib yang tidak ada), `422 EMPTY_ANSWER_KEY`, `422 INVALID_CSV`, `422 TOO_MANY_QUESTIONS` (> 1000 baris), `415 UNSUPPORTED_FILE_TYPE` (mis. file `.xlsx`), `413 FILE_TOO_LARGE`.
+
+---
+
+## Soal (PDF)
+
+PDF lembar soal untuk ditampilkan di web. Nama file bebas. Perlu login dan akses ke ujiannya.
+
+| Method & path | Body | Sukses |
+| --- | --- | --- |
+| `PUT /api/exams/:examId/question-paper` | `multipart/form-data`, field `file` (PDF) | `200` objek ujian (dengan `question_paper`). Mengganti file lama |
+| `GET /api/exams/:examId/question-paper` | – | `302` redirect ke URL S3 sementara (berlaku 5 menit) |
+| `DELETE /api/exams/:examId/question-paper` | – | `204` |
+
+`GET` dipakai langsung sebagai `href`/`src` di browser (tab baru atau `<iframe>`), bukan lewat `fetch`.
+
+Error: `404 QUESTION_PAPER_NOT_FOUND`, `415 UNSUPPORTED_FILE_TYPE`, `413 FILE_TOO_LARGE`, `502 STORAGE_UNAVAILABLE`, `503 STORAGE_NOT_CONFIGURED`.
 
 ---
 
 ## Answer sheets & hasil
 
-Satu lembar jawaban = jawaban satu mahasiswa untuk satu ujian. Jawaban (`answers`) dan nilai (`score`) hanya bisa **dibaca**: keduanya nantinya diisi oleh pipeline penilaian otomatis (AI service), bukan dari browser. Upload PDF ke S3 belum tersedia; `has_file` menunjukkan apakah PDF sudah ada (lokasi file tidak pernah dikirim ke client).
+Satu lembar jawaban = jawaban satu mahasiswa untuk satu ujian. Jawaban (`answers`) dan nilai (`score`) hanya bisa **dibaca**: keduanya nantinya diisi oleh pipeline penilaian otomatis (AI service), bukan dari browser. PDF diunggah lewat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip); `has_file` menunjukkan apakah PDF sudah ada (lokasi file di S3 tidak pernah dikirim ke client).
 
 Objek ringkasan lembar jawaban:
 
@@ -244,6 +350,8 @@ Objek ringkasan lembar jawaban:
   "student_name": "Muhammad Rizky",
   "verification_status": "verified",
   "has_file": true,
+  "original_filename": "basdat2026_01.pdf",
+  "file_uploaded_at": "2026-12-01T10:07:00.000Z",
   "score": 88.5
 }
 ```
@@ -251,10 +359,12 @@ Objek ringkasan lembar jawaban:
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
 | `GET /api/exams/:examId/answer-sheets` | – | `200` array ringkasan | Sekaligus rekap hasil ujian. Urut NIM |
-| `POST /api/exams/:examId/answer-sheets` | `{ "student_id": "240004" }` | `201` ringkasan | Status awal `pending`, `score` `null` |
+| `POST /api/exams/:examId/answer-sheets` | `{ "student_id": "240004" }` | `201` ringkasan | Mendaftarkan lembar tanpa file. Status awal `pending`, `score` `null` |
+| `POST /api/exams/:examId/answer-sheets/upload` | `multipart/form-data` | `201`/`200` laporan | Lihat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip) |
 | `GET /api/answer-sheets/:sheetId` | – | `200` detail | Lihat di bawah |
+| `GET /api/answer-sheets/:sheetId/file` | – | `302` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF-nya |
 | `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai |
-| `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban dan nilainya |
+| `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban, nilai, dan PDF-nya di S3 |
 
 Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian; untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`.
 
@@ -267,6 +377,8 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
     "student_name": "Muhammad Rizky",
     "verification_status": "verified",
     "has_file": true,
+    "original_filename": null,
+    "file_uploaded_at": null,
     "score": 88.5,
     "exam_name": "Ujian Basis Data",
     "answers": [
@@ -283,7 +395,61 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
 }
 ```
 
-Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `409 ANSWER_SHEET_EXISTS` (mahasiswa sudah punya lembar jawaban di ujian ini), `422 UNKNOWN_STUDENT` (NIM tidak ada), `409 ANSWER_SHEET_NOT_GRADED` (verifikasi sebelum ada nilai), `400 VALIDATION_ERROR`.
+Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `404 ANSWER_SHEET_FILE_NOT_FOUND`, `409 ANSWER_SHEET_EXISTS` (mahasiswa sudah punya lembar jawaban di ujian ini), `422 UNKNOWN_STUDENT` (NIM tidak ada), `409 ANSWER_SHEET_NOT_GRADED` (verifikasi sebelum ada nilai), `400 VALIDATION_ERROR`.
+
+---
+
+## Upload lembar jawaban (PDF/ZIP)
+
+`POST /api/exams/:examId/answer-sheets/upload`, `multipart/form-data`:
+
+| Field | Isi |
+| --- | --- |
+| `file` | Wajib. Satu PDF atau satu ZIP. Jenis file dicek dari isinya, bukan dari ekstensi |
+| `replace` | Opsional, `true`/`false` (default `false`). Ganti file mahasiswa yang sudah punya file |
+
+Nama file menentukan mahasiswanya (huruf besar/kecil kode dan ekstensi tidak dibedakan; NIM harus persis sama dengan di database):
+
+| Jenis | Nama | Contoh |
+| --- | --- | --- |
+| PDF satu mahasiswa | `<kode>_<NIM>.pdf` | `utsrekdat2026_01.pdf` |
+| ZIP banyak mahasiswa | `<kode>.zip` berisi `<kode>_<NIM>.pdf` | `utsrekdat2026.zip` |
+
+Aturan:
+
+- `<kode>` harus sama dengan `exam_code` ujian di URL (`422 EXAM_CODE_MISMATCH`). Ujian tanpa kode: `409 EXAM_CODE_MISSING`.
+- Lembar jawaban dibuat otomatis jika belum ada. Lembar yang sudah terdaftar tanpa file langsung diberi file.
+- Mahasiswa yang sudah punya file: ditolak `ANSWER_SHEET_HAS_FILE`, kecuali `replace=true`. Saat diganti, jawaban dan nilai lama dihapus. Lembar `verified` tidak pernah diganti (`ANSWER_SHEET_VERIFIED`).
+- Batas: PDF 20 MB (`UPLOAD_MAX_PDF_MB`), ZIP 100 MB (`UPLOAD_MAX_ZIP_MB`), maks. 200 PDF per ZIP, total isi ZIP setelah diekstrak maks. 500 MB.
+- Di dalam ZIP, folder diabaikan (hanya nama file yang dipakai); `__MACOSX/` dan file tersembunyi dilewati diam-diam.
+
+**PDF tunggal**: setiap masalah menjadi error biasa (`422 INVALID_FILENAME`, `422 UNKNOWN_STUDENT`, `409 ANSWER_SHEET_HAS_FILE`, `409 ANSWER_SHEET_VERIFIED`, `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FILE_TYPE`, ...).
+
+**ZIP**: diproses per file. File yang bermasalah dilewati dan dilaporkan; file lain tetap tersimpan. Status `201` jika minimal satu file tersimpan, `200` jika tidak ada.
+
+```json
+{
+  "data": {
+    "uploaded": [
+      { "answer_sheet_id": 7, "student_id": "01", "filename": "utsrekdat2026_01.pdf", "replaced": false }
+    ],
+    "skipped": [
+      { "filename": "utsrekdat2026_999.pdf", "code": "UNKNOWN_STUDENT", "message": "No student with NIM 999" }
+    ]
+  }
+}
+```
+
+Kode di `skipped`: `INVALID_FILENAME`, `EXAM_CODE_MISMATCH`, `DUPLICATE_STUDENT` (NIM sama dua kali di satu ZIP), `NOT_A_PDF`, `FILE_TOO_LARGE`, `ENCRYPTED_ENTRY`, `INVALID_ENTRY`, `UNKNOWN_STUDENT`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `STORAGE_UNAVAILABLE`.
+
+ZIP yang rusak atau berisi nama file berbahaya (`..`, path absolut) ditolak seluruhnya `422 INVALID_ZIP`; terlalu banyak file `422 ZIP_TOO_MANY_FILES`; terlalu besar setelah diekstrak `422 ZIP_TOO_LARGE`.
+
+Contoh dengan curl (setelah login dan menyimpan cookie di `jar`):
+
+```bash
+curl -b jar -F "file=@utsrekdat2026.zip" http://localhost:4000/api/exams/4/answer-sheets/upload
+curl -b jar -F "file=@utsrekdat2026_05.pdf" -F "replace=true" http://localhost:4000/api/exams/4/answer-sheets/upload
+```
 
 ---
 
@@ -292,18 +458,27 @@ Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `409 ANSWER_SHEET_EXI
 | HTTP | `code` | Arti |
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | Body, path, atau query tidak valid (lihat `details`) |
-| 400 | `BAD_REQUEST` | Body bukan JSON yang valid atau terlalu besar |
+| 400 | `BAD_REQUEST` | Body bukan JSON/multipart yang valid, terlalu besar, atau upload terputus |
 | 401 | `UNAUTHENTICATED` | Belum login atau sesi kedaluwarsa |
 | 401 | `INVALID_CREDENTIALS` | Email atau password salah |
 | 403 | `FORBIDDEN` | Role tidak diizinkan (mis. dosen memanggil `/api/users`) |
 | 403 | `INVALID_ORIGIN` | Header `Origin` tidak diizinkan (CSRF) |
 | 404 | `NOT_FOUND` | Route tidak ada |
 | 404 | `EXAM_NOT_FOUND`, `QUESTION_NOT_FOUND`, `ANSWER_SHEET_NOT_FOUND` | Data tidak ada atau bukan milik Anda |
-| 409 | `EMAIL_TAKEN`, `QUESTION_NUMBER_TAKEN`, `ANSWER_SHEET_EXISTS`, `ANSWER_SHEET_NOT_GRADED` | Konflik dengan data yang ada |
+| 404 | `QUESTION_PAPER_NOT_FOUND`, `ANSWER_SHEET_FILE_NOT_FOUND` | File belum diunggah |
+| 409 | `EMAIL_TAKEN`, `EXAM_CODE_TAKEN`, `QUESTION_NUMBER_TAKEN`, `QUESTION_TYPE_IN_USE`, `ANSWER_SHEET_EXISTS`, `ANSWER_SHEET_NOT_GRADED` | Konflik dengan data yang ada |
+| 409 | `EXAM_CODE_MISSING`, `EXAM_ALREADY_GRADED`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `UPLOAD_CONFLICT` | Upload tidak bisa diproses dalam kondisi data saat ini |
+| 413 | `FILE_TOO_LARGE` | File melebihi batas (`details.max_bytes`). nginx juga bisa menjawab 413 (HTML) jika melebihi `client_max_body_size` |
+| 415 | `UNSUPPORTED_MEDIA_TYPE`, `UNSUPPORTED_FILE_TYPE` | Bukan `multipart/form-data`, atau jenis file salah |
 | 422 | `UNKNOWN_STUDENT` | NIM tidak terdaftar di tabel `students` |
+| 422 | `INVALID_FILENAME`, `EXAM_CODE_MISMATCH`, `INVALID_ZIP`, `ZIP_TOO_MANY_FILES`, `ZIP_TOO_LARGE` | Nama atau isi file upload tidak sesuai aturan |
+| 422 | `INVALID_ANSWER_KEY`, `INVALID_CSV_HEADER`, `INVALID_CSV`, `EMPTY_ANSWER_KEY`, `TOO_MANY_QUESTIONS` | CSV kunci jawaban tidak valid |
+| 422 | `QUESTION_TYPE_NOT_ENABLED`, `INVALID_CHOICE` | Tipe soal tidak dicentang di ujian / kunci pilgan bukan A–E |
 | 429 | `TOO_MANY_REQUESTS` | Terlalu banyak percobaan login (lihat header `Retry-After`) |
 | 500 | `INTERNAL_ERROR` | Error di server (detail hanya di log server) |
+| 502 | `STORAGE_UNAVAILABLE` | S3 gagal dihubungi (detail hanya di log server) |
 | 503 | `DATABASE_UNAVAILABLE` | Database tidak bisa dihubungi |
+| 503 | `STORAGE_NOT_CONFIGURED` | `S3_BUCKET` belum diisi di server |
 
 ---
 

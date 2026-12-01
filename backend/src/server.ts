@@ -1,9 +1,21 @@
 import { createApp } from "./app.js";
 import { createPool } from "./config/database.js";
 import { getEnv } from "./config/env.js";
+import { S3Storage, UnconfiguredStorage } from "./lib/storage.js";
+import { MB } from "./lib/upload.js";
 
 const env = getEnv();
 const pool = createPool(env);
+const storage = env.S3_BUCKET
+  ? new S3Storage({
+      bucket: env.S3_BUCKET,
+      region: env.AWS_REGION,
+      endpoint: env.S3_ENDPOINT,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    })
+  : new UnconfiguredStorage();
+if (!env.S3_BUCKET) console.warn("[api] S3_BUCKET is not set: file uploads are disabled");
+
 const app = createApp({
   db: pool,
   corsOrigins: env.CORS_ORIGINS,
@@ -11,6 +23,8 @@ const app = createApp({
   sessionTtlHours: env.SESSION_TTL_HOURS,
   secureCookies: env.SECURE_COOKIES,
   trustProxy: env.NODE_ENV === "production",
+  storage,
+  uploadLimits: { maxPdfBytes: env.UPLOAD_MAX_PDF_MB * MB, maxZipBytes: env.UPLOAD_MAX_ZIP_MB * MB },
 });
 
 const server = app.listen(env.PORT, () => {
