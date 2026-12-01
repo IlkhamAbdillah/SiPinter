@@ -62,11 +62,47 @@ Sebelum mengubah apa pun, workflow memeriksa bahwa `.env.production` dan `nginx/
    sudo chown -R ubuntu:ubuntu /opt/sipinter     # sesuaikan dengan EC2_USER
    ```
 6. **Konfigurasi backend**: buat `/opt/sipinter/.env.production` dari [`.env.production.example`](https://github.com/IlkhamAbdillah/SiPinter/blob/main/.env.production.example), isi nilai asli, lalu `chmod 600 /opt/sipinter/.env.production`.
-7. **Database RDS**: deploy pertama otomatis menjalankan migrasi (dengan `MIGRATION_DATABASE_URL`). Setelah itu buat user aplikasi least-privilege (`backend/database/scripts/create-app-user.sql`, lihat README bagian AWS RDS) dan admin pertama:
+7. **Penyimpanan file (S3)**: lihat [bagian 2a](#2a-penyimpanan-file-s3).
+8. **Database RDS**: deploy pertama otomatis menjalankan migrasi (dengan `MIGRATION_DATABASE_URL`). Setelah itu buat user aplikasi least-privilege (`backend/database/scripts/create-app-user.sql`, lihat README bagian AWS RDS) dan admin pertama:
    ```bash
    cd /opt/sipinter
    docker compose run --rm --no-deps backend node dist/db/create-user.js --name "Nama Admin" --email admin@kampus.ac.id --role admin
    ```
+
+## 2a. Penyimpanan file (S3)
+
+PDF soal dan lembar jawaban disimpan di bucket S3 (`sipinter-storage`, region `ap-southeast-1`), dengan key `exams/exam-<id>/question-paper/<uuid>.pdf` dan `exams/exam-<id>/answer-sheets/<NIM>/<uuid>.pdf`. Upload lewat backend (browser → nginx → Express → S3); browser hanya membaca file lewat URL presigned berumur 5 menit, jadi bucket **tidak** perlu CORS dan tetap privat.
+
+1. **Bucket**: Block Public Access semua ON, Object Ownership *Bucket owner enforced*, enkripsi default SSE-S3, lifecycle *Delete incomplete multipart uploads* (7 hari).
+2. **IAM role EC2** (`SiPinterEC2S3Role`, terpasang sebagai instance profile). Izin minimal:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::sipinter-storage/exams/*"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::sipinter-storage",
+         "Condition": { "StringLike": { "s3:prefix": ["exams/*"] } }
+       }
+     ]
+   }
+   ```
+   `ListBucket` dipakai saat menghapus ujian (semua file di `exams/exam-<id>/`).
+3. **IMDSv2 hop limit 2**, agar container (bukan hanya host) bisa memakai role. Cek dari EC2: `docker run --rm amazon/aws-cli sts get-caller-identity` harus menampilkan `assumed-role/SiPinterEC2S3Role/...`. Jika gagal:
+   ```bash
+   aws ec2 modify-instance-metadata-options --instance-id <id> \
+     --http-tokens required --http-put-response-hop-limit 2 --http-endpoint enabled
+   ```
+4. **`.env.production`**: `S3_BUCKET=sipinter-storage` dan `AWS_REGION=ap-southeast-1`. **Jangan** isi `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`; jika ada, SDK memakainya dan bukan role. Backend menolak start di produksi tanpa `S3_BUCKET`.
+5. **nginx**: `client_max_body_size` harus lebih besar dari batas ZIP (lihat bagian 4).
+
+Setelah mengubah `.env.production`: `docker compose up -d --force-recreate --wait backend && docker compose exec -T nginx nginx -s reload`.
 
 ## 3. Secret GitHub (sekali saja)
 
@@ -103,7 +139,7 @@ Nginx memakai image resmi, jadi konfigurasinya tidak ada di repository. Buat sek
 server {
     listen 80;
     server_name _;
-    client_max_body_size 25m;
+    client_max_body_size 110m;   # di atas batas ZIP (UPLOAD_MAX_ZIP_MB=100)
 
     location /.well-known/acme-challenge/ { root /var/www/certbot; }
 
@@ -113,6 +149,9 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Upload ZIP besar: beri waktu backend membongkar dan mengirim ke S3.
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
     }
 
     location / {
@@ -140,7 +179,7 @@ server {
     server_name <domain>;
     ssl_certificate     /etc/letsencrypt/live/<domain>/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/<domain>/privkey.pem;
-    client_max_body_size 25m;
+    client_max_body_size 110m;   # di atas batas ZIP (UPLOAD_MAX_ZIP_MB=100)
 
     location /api/ {
         proxy_pass http://backend:4000;
@@ -148,6 +187,9 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Upload ZIP besar: beri waktu backend membongkar dan mengirim ke S3.
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
     }
 
     location / {

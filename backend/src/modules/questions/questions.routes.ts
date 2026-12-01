@@ -27,8 +27,8 @@ export function questionsRoutes(db: Database): Router {
 
   router.post("/", validate({ params: questionsParamsSchema, body: createQuestionSchema }), async (_req, res) => {
     const { examId } = res.locals.validated!.params as { examId: number };
-    await getAccessibleExam(db, examId, res.locals.user!);
-    const question = await createQuestion(db, examId, res.locals.validated!.body as CreateQuestionInput);
+    const exam = await getAccessibleExam(db, examId, res.locals.user!);
+    const question = await createQuestion(db, exam, res.locals.validated!.body as CreateQuestionInput);
     res.status(201).json({ data: question });
   });
 
@@ -45,8 +45,8 @@ export function questionsRoutes(db: Database): Router {
     validate({ params: questionParamsSchema, body: updateQuestionSchema }),
     async (_req, res) => {
       const { examId, questionId } = res.locals.validated!.params as QuestionParams;
-      await getAccessibleExam(db, examId, res.locals.user!);
-      const question = await editQuestion(db, examId, questionId, res.locals.validated!.body as UpdateQuestionInput);
+      const exam = await getAccessibleExam(db, examId, res.locals.user!);
+      const question = await editQuestion(db, exam, questionId, res.locals.validated!.body as UpdateQuestionInput);
       res.json({ data: question });
     },
   );

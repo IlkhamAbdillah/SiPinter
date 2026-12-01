@@ -3,7 +3,7 @@ import type { AnswerSheetSummary, SheetAnswer, VerificationStatus } from "./answ
 
 const SUMMARY_COLUMNS = `
   s.answer_sheet_id, s.exam_id, s.student_id, st.name AS student_name, s.verification_status,
-  (s.file_path IS NOT NULL) AS has_file, sc.score`;
+  (s.file_path IS NOT NULL) AS has_file, s.original_filename, s.file_uploaded_at, sc.score`;
 
 const SUMMARY_FROM = `
   FROM answer_sheets s
@@ -63,6 +63,68 @@ export async function updateVerificationStatus(
   await db.query("UPDATE answer_sheets SET verification_status = $2 WHERE answer_sheet_id = $1", [sheetId, status]);
 }
 
-export async function deleteAnswerSheet(db: Queryable, sheetId: number): Promise<void> {
-  await db.query("DELETE FROM answer_sheets WHERE answer_sheet_id = $1", [sheetId]);
+/** Returns the storage key of the deleted sheet's file, if it had one. */
+export async function deleteAnswerSheet(db: Queryable, sheetId: number): Promise<string | null> {
+  const { rows } = await db.query<{ file_path: string | null }>(
+    "DELETE FROM answer_sheets WHERE answer_sheet_id = $1 RETURNING file_path",
+    [sheetId],
+  );
+  return rows[0]?.file_path ?? null;
+}
+
+export async function findSheetFile(
+  db: Queryable,
+  sheetId: number,
+): Promise<{ file_path: string | null; original_filename: string | null } | undefined> {
+  const { rows } = await db.query<{ file_path: string | null; original_filename: string | null }>(
+    "SELECT file_path, original_filename FROM answer_sheets WHERE answer_sheet_id = $1",
+    [sheetId],
+  );
+  return rows[0];
+}
+
+export type SheetFileState = {
+  answer_sheet_id: number;
+  file_path: string | null;
+  verification_status: VerificationStatus;
+};
+
+/** The student's sheet for the exam, locked when `lock` is set (inside a transaction only). */
+export async function findSheetForStudent(
+  db: Queryable,
+  examId: number,
+  studentId: string,
+  { lock = false } = {},
+): Promise<SheetFileState | undefined> {
+  const { rows } = await db.query<SheetFileState>(
+    `SELECT answer_sheet_id, file_path, verification_status
+       FROM answer_sheets
+      WHERE exam_id = $1 AND student_id = $2${lock ? " FOR UPDATE" : ""}`,
+    [examId, studentId],
+  );
+  return rows[0];
+}
+
+export async function studentExists(db: Queryable, studentId: string): Promise<boolean> {
+  const { rowCount } = await db.query("SELECT 1 FROM students WHERE student_id = $1", [studentId]);
+  return rowCount === 1;
+}
+
+export async function setSheetFile(
+  db: Queryable,
+  sheetId: number,
+  file: { key: string; filename: string; size: number },
+): Promise<void> {
+  await db.query(
+    `UPDATE answer_sheets
+        SET file_path = $2, original_filename = $3, file_size_bytes = $4, file_uploaded_at = now()
+      WHERE answer_sheet_id = $1`,
+    [sheetId, file.key, file.filename, file.size],
+  );
+}
+
+/** Grading output of the old file no longer applies to a new one. */
+export async function clearGrading(db: Queryable, sheetId: number): Promise<void> {
+  await db.query("DELETE FROM scores WHERE answer_sheet_id = $1", [sheetId]);
+  await db.query("DELETE FROM answers WHERE answer_sheet_id = $1", [sheetId]);
 }

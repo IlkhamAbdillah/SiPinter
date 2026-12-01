@@ -61,11 +61,11 @@ Prinsip utama:
 
 | Komponen | Teknologi | Tanggung jawab | Status |
 | --- | --- | --- | --- |
-| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout; halaman ujian masih placeholder) |
-| **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, lembar jawaban, hasil) |
+| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload; penilaian/hasil masih placeholder) |
+| **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil) |
 | **AI Service** | Python, FastAPI | OCR, pemrosesan jawaban, penilaian pilihan ganda/jawaban singkat/esai | Belum |
 | **Queue / Worker** | Redis atau AWS SQS (opsional) | Memproses banyak file secara batch tanpa membebani API | Belum |
-| **File storage** | AWS S3 | Menyimpan PDF lembar jawaban dan hasil proses (gambar, log) | Belum |
+| **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (nanti juga hasil proses: gambar, log) | Sudah (PDF soal & lembar jawaban) |
 | **Database** | PostgreSQL di AWS RDS (lokal: Docker) | Data pengguna, metadata pekerjaan koreksi, hasil penilaian dan laporan | Sudah (skema, migrasi, seed) |
 | **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTP; HTTPS belum) |
 
@@ -84,8 +84,8 @@ Teknologi AI yang direncanakan:
 
 | # | Langkah | Status |
 | --- | --- | --- |
-| 1 | Dosen membuat ujian, soal, dan kunci jawaban, lalu mengunggah PDF lembar jawaban melalui frontend. | API ujian/soal/kunci **sudah**; halaman frontend dan upload PDF **belum** |
-| 2 | Backend menyimpan metadata di PostgreSQL dan file PDF di S3. | Metadata lembar jawaban **sudah** (`POST /api/exams/:examId/answer-sheets`); S3 **belum** |
+| 1 | Dosen membuat ujian (judul, kode, format soal), mengunggah PDF soal, kunci jawaban (CSV dari template), dan lembar jawaban (PDF/ZIP) melalui frontend. | **Sudah** |
+| 2 | Backend menyimpan metadata di PostgreSQL dan file PDF di S3. | **Sudah** (`POST /api/exams/:examId/answer-sheets/upload`) |
 | 3 | Worker mengambil pekerjaan dan memanggil AI service melalui HTTP API. | Belum |
 | 4 | AI service mengunduh PDF dari S3, menjalankan OCR, dan menilai jawaban. | Belum |
 | 5 | Hasil penilaian dikembalikan ke backend dan disimpan di PostgreSQL (`answers`, `scores`). | Tabel **sudah**; endpoint internal untuk AI service **belum** |
@@ -143,7 +143,7 @@ SiPinter/
 │   │   ├── server.ts                 # Titik masuk: baca env, buat pool DB, listen
 │   │   ├── config/                   # env.ts (validasi env), database.ts (pool, transaksi)
 │   │   ├── middlewares/              # auth, validate, origin-check, error-handler
-│   │   ├── lib/                      # http-error, cookies, rate-limiter, pg-errors, schemas
+│   │   ├── lib/                      # http-error, cookies, rate-limiter, pg-errors, schemas, storage (S3), upload, zip
 │   │   ├── modules/                  # Satu folder per domain (lihat bagian 6)
 │   │   └── db/                       # Runner migrasi & seed, CLI pembuatan user
 │   ├── database/
@@ -160,7 +160,7 @@ SiPinter/
 │   ├── ci-cd.yml                     # Lint/test/build → push image ke GHCR → deploy ke EC2
 │   └── docs.yml                      # Publikasi docs/ ke GitHub Pages
 ├── docker-compose.yml                # Stack PRODUKSI di EC2: nginx (image resmi) + frontend + backend
-├── docker-compose.dev.yml            # PostgreSQL lokal, khusus development
+├── docker-compose.dev.yml            # PostgreSQL + S3 mock lokal, khusus development
 ├── .env.production.example           # Contoh konfigurasi backend produksi (placeholder saja)
 ├── package.json                      # Script pembantu development (dev, test, db:*)
 └── README.md
@@ -180,9 +180,12 @@ Kode dikelompokkan per domain di `backend/src/modules/`:
 | `auth` | Login, sesi, hashing password |
 | `users` | Manajemen akun (admin saja) |
 | `students` | Daftar mahasiswa (baca saja) |
-| `exams` | CRUD ujian + aturan kepemilikan |
-| `questions` | CRUD soal + kunci jawaban |
-| `answer-sheets` | Lembar jawaban, jawaban, nilai, verifikasi |
+| `exams` | CRUD ujian (kode, format soal) + aturan kepemilikan + PDF soal |
+| `questions` | CRUD soal + kunci jawaban + bobot |
+| `answer-key` | Template dan impor kunci jawaban dari CSV |
+| `answer-sheets` | Lembar jawaban, upload PDF/ZIP ke S3, jawaban, nilai, verifikasi |
+
+File upload: `lib/upload.ts` menulis body `multipart/form-data` ke folder sementara (tidak ditahan di RAM) dan mengecek jenis file dari isinya; `lib/zip.ts` membongkar ZIP dengan batas jumlah dan ukuran (proteksi zip bomb); `lib/storage.ts` adalah antarmuka `FileStorage` dengan implementasi `S3Storage` (produksi dan S3 mock lokal) dan `InMemoryStorage` (test). Upload ke S3 dulu, lalu transaksi database; jika database gagal, object S3 dihapus lagi.
 
 Daftar endpoint, body, contoh respons, dan kode error setiap modul ada di [Dokumentasi API](api.html).
 
@@ -292,7 +295,7 @@ Internet ─HTTP(S):80──▶│ nginx ─┬─ /      ─▶ frontend (Next.
                        │        └─ /api/* ─▶ backend  (Express :4000) ◀┘ http://backend:4000  │
                        └──────────────────────────────────┬───────────────────────────────────┘
                                                           ├──▶ AWS RDS (subnet privat, TLS verify-full)
-                                                          └──▶ AWS S3 (rencana)
+                                                          └──▶ AWS S3 (IAM role EC2, bucket privat)
 ```
 
 - Tiga container terpisah: `nginx`, `frontend`, `backend` (`docker-compose.yml`). Nginx memakai image resmi `nginx:alpine`; konfigurasinya (`nginx/conf.d/`) dan sertifikat Let's Encrypt hanya ada di server, tidak di repository. Hanya Nginx yang membuka port ke luar; frontend dan backend hanya bisa diakses di jaringan internal Docker.
@@ -311,10 +314,10 @@ Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
 | 3 | Manajemen skema (migrasi, seed) | Selesai |
 | 4 | Fondasi API (env, error handling, health check) | Selesai |
 | 5 | Autentikasi & otorisasi | Selesai |
-| 6 | API inti: ujian, soal, kunci jawaban, lembar jawaban, hasil | Selesai (tanpa upload S3 dan endpoint untuk AI service) |
+| 6 | API inti: ujian, soal, kunci jawaban, lembar jawaban, hasil, upload S3 | Selesai (tanpa endpoint untuk AI service) |
 | 7 | Fondasi frontend (layout, API client, login) | Sebagian |
-| 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Belum |
-| – | AI service (FastAPI), S3, queue/worker | Belum |
+| 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Sebagian (halaman Ujian + upload selesai; penilaian/hasil belum) |
+| – | AI service (FastAPI), queue/worker | Belum (S3 sudah) |
 | 9 | Integration & end-to-end testing | Belum |
 | 10 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Sebagian (Docker, Nginx, CI/CD sudah; HTTPS dan backup belum) |
 

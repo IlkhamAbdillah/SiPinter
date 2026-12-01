@@ -12,6 +12,9 @@ export type AnswerSheetSummary = {
   verification_status: VerificationStatus;
   /** Whether a scanned PDF has been uploaded. The storage path itself stays on the server. */
   has_file: boolean;
+  /** Name of the uploaded file as the lecturer saw it. */
+  original_filename: string | null;
+  file_uploaded_at: string | null;
   /** 0–100, or null until the sheet has been graded. */
   score: number | null;
 };

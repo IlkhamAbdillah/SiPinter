@@ -71,3 +71,60 @@ export const apiClient = {
     apiRequest<T>(path, { ...init, method: "PATCH", body }),
   delete: <T>(path: string, init?: ApiRequestOptions) => apiRequest<T>(path, { ...init, method: "DELETE" }),
 };
+
+export type UploadOptions = {
+  method?: "POST" | "PUT";
+  /** Extra text fields sent with the file. */
+  fields?: Record<string, string>;
+  /** Called with a value from 0 to 1 while the file is being sent. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+};
+
+/**
+ * Browser only: sends one file as multipart/form-data (field `file`).
+ * Uses XMLHttpRequest because fetch cannot report upload progress.
+ */
+export function apiUpload<T>(path: string, file: File, { method = "POST", fields, onProgress, signal }: UploadOptions = {}) {
+  if (!path.startsWith("/api/")) throw new Error(`API paths must start with /api/: ${path}`);
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields ?? {})) form.append(name, value);
+  form.append("file", file, file.name);
+
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, path);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+    };
+    xhr.onerror = () => reject(new ApiError(0, "NETWORK_ERROR", "Tidak dapat terhubung ke server. Periksa koneksi Anda."));
+    xhr.onabort = () => reject(new ApiError(0, "ABORTED", "Upload dibatalkan."));
+    xhr.onload = () => {
+      let payload: unknown = null;
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        payload = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve((payload as { data: T } | null)?.data as T);
+        return;
+      }
+      const error = (payload as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
+      // nginx answers 413 itself (HTML) when the body exceeds client_max_body_size.
+      const fallbackCode = xhr.status === 413 ? "FILE_TOO_LARGE" : "UNKNOWN_ERROR";
+      reject(
+        new ApiError(
+          xhr.status,
+          error?.code ?? fallbackCode,
+          error?.message ?? "Terjadi kesalahan pada server.",
+          error?.details,
+        ),
+      );
+    };
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(form);
+  });
+}

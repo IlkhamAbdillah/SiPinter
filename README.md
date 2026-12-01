@@ -18,7 +18,7 @@ Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing deng
 | `backend/` | Backend Express.js + Node.js + TypeScript, akses PostgreSQL lewat `pg` (connection pool, query berparameter), validasi Zod. `package.json` + lockfile sendiri |
 | `backend/database/` | Migrasi SQL (`migrations/0001_*.sql`, ...), seed, init Postgres lokal, dan `scripts/create-app-user.sql` (user least-privilege RDS) |
 | `docker-compose.yml` | Stack **produksi** di EC2: `nginx` (image resmi, konfigurasi di server) + `frontend` + `backend` |
-| `docker-compose.dev.yml` | PostgreSQL lokal **khusus development** |
+| `docker-compose.dev.yml` | PostgreSQL dan S3 mock (`adobe/s3mock`, bucket `sipinter-dev`) lokal **khusus development** |
 | `.github/workflows/ci-cd.yml` | CI (lint, typecheck, test, build) di setiap branch dan PR + CD (image ke GHCR → deploy ke EC2) hanya saat push ke `main` |
 | `package.json` (root) | Hanya script pembantu development (`dev`, `test`, `db:*`) |
 
@@ -27,14 +27,14 @@ Browser hanya berbicara dengan satu origin. Request ke `/api/*` diteruskan ke Ex
 ## Prasyarat
 
 - Node.js 22.12 atau lebih baru
-- Docker (untuk database lokal)
+- Docker (untuk database dan S3 mock lokal)
 
 ## Menjalankan aplikasi (development)
 
 ```bash
 cp backend/.env.example backend/.env     # nilai default sudah cocok dengan database Docker lokal
 npm install              # juga menginstal dependency backend/ dan frontend/ (postinstall)
-npm run db:up            # jalankan PostgreSQL lokal (port host 5433)
+npm run db:up            # jalankan PostgreSQL (port host 5433) dan S3 mock (port 9090) lokal
 npm run db:migrate       # terapkan migrasi
 npm run db:seed          # isi data contoh (menghapus data lama di database dev)
 npm run dev              # API di http://localhost:4000, web di http://localhost:3000
@@ -88,23 +88,31 @@ Error tak terduga selalu dikembalikan sebagai `500 INTERNAL_ERROR` tanpa detail 
 | `POST /api/users` | `{ name, email, role, password }` → buat akun — **admin saja** |
 | `GET /api/students` | Daftar mahasiswa (NIM, nama, prodi, angkatan) untuk memilih pemilik lembar jawaban |
 | `GET /api/exams` | Ujian milik dosen yang login (admin: semua ujian), beserta jumlah soal, lembar jawaban, dan yang sudah dinilai |
-| `POST /api/exams` | `{ exam_name, exam_date: "YYYY-MM-DD" }` → buat ujian milik user yang login |
-| `GET` / `PATCH` / `DELETE /api/exams/:examId` | Detail, ubah (`exam_name` dan/atau `exam_date`), atau hapus ujian beserta seluruh isinya |
+| `POST /api/exams` | `{ exam_name, exam_date: "YYYY-MM-DD", exam_code, question_types }` → buat ujian milik user yang login |
+| `GET` / `PATCH` / `DELETE /api/exams/:examId` | Detail, ubah sebagian, atau hapus ujian beserta seluruh isinya dan file-nya di S3 |
+| `GET /api/exams/:examId/answer-key/template` | Template CSV kunci jawaban (`<kode>_kunci.csv`) |
+| `POST /api/exams/:examId/answer-key` | Upload CSV (multipart `file`) → ganti semua soal + kunci jawaban (semua baris valid atau tidak ada yang disimpan) |
+| `PUT` / `GET` / `DELETE /api/exams/:examId/question-paper` | Upload PDF soal, lihat (redirect ke URL S3 sementara), atau hapus |
 | `GET /api/exams/:examId/questions` | Soal berurutan menurut nomor, beserta kunci jawaban (`answer_key`) |
 | `POST /api/exams/:examId/questions` | `{ question_number, question_type, question_text, answer_key?: { correct_answer, keywords? } }` — soal dan kunci disimpan dalam satu transaksi |
 | `GET` / `PATCH` / `DELETE /api/exams/:examId/questions/:questionId` | Detail, ubah sebagian (`answer_key: null` menghapus kunci), atau hapus soal |
 | `GET /api/exams/:examId/answer-sheets` | Lembar jawaban ujian + nama mahasiswa + nilai (sekaligus rekap hasil ujian) |
 | `POST /api/exams/:examId/answer-sheets` | `{ student_id }` → daftarkan lembar jawaban mahasiswa (`409` jika sudah ada, `422` jika NIM tidak dikenal) |
+| `POST /api/exams/:examId/answer-sheets/upload` | Multipart `file`: `<kode>_<NIM>.pdf` atau `<kode>.zip` berisi PDF-PDF tersebut, opsional `replace=true` → simpan ke S3 dan buat lembar jawaban |
+| `GET /api/answer-sheets/:sheetId/file` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF lembar jawaban |
 | `GET /api/answer-sheets/:sheetId` | Lembar jawaban: semua soal ujian, jawaban mahasiswa, dan nilai |
 | `PATCH /api/answer-sheets/:sheetId` | `{ verification_status: "pending" \| "verified" }` — hanya lembar yang sudah dinilai yang bisa `verified` |
-| `DELETE /api/answer-sheets/:sheetId` | Hapus lembar jawaban beserta jawaban dan nilainya |
+| `DELETE /api/answer-sheets/:sheetId` | Hapus lembar jawaban beserta jawaban, nilai, dan PDF-nya |
 
 Aturan data ujian:
 
 - Dosen hanya bisa melihat dan mengubah ujian miliknya (beserta soal dan lembar jawabannya). Admin bisa mengakses semua ujian. Ujian milik orang lain dijawab `404`, sama seperti ujian yang tidak ada.
 - `question_type`: `multiple_choice`, `short_answer`, atau `essay` (sesuai grader di AI service). `verification_status`: `pending` (belum ditinjau dosen) atau `verified`. Keduanya juga dijaga `CHECK` constraint di migrasi `0003`.
 - Jawaban (`answers`) dan nilai (`scores`) hanya bisa dibaca lewat API. Keduanya nanti ditulis oleh pipeline penilaian (AI service), bukan dikirim dari browser.
-- `file_path` (lokasi PDF di S3) tidak pernah dikirim ke client; API hanya memberi `has_file`.
+- `exam_code`: 3–30 huruf kecil/angka, tanpa `_`, unik di seluruh sistem. Nama file upload lembar jawaban diawali kode ini.
+- `question_types`: format soal yang dicentang saat membuat ujian; soal hanya boleh bertipe ini. Setiap soal punya bobot `points` (default 1).
+- `file_path` / `question_paper_path` (lokasi PDF di S3) tidak pernah dikirim ke client; API hanya memberi `has_file` / `question_paper` dan URL presigned berumur pendek.
+- Detail upload dan format CSV: [Dokumentasi API](backend/API.md).
 
 ## Autentikasi & otorisasi
 
@@ -140,9 +148,13 @@ docker exec sipinter-dev-postgres-1 psql -U sipinter -c "CREATE DATABASE sipinte
 
 Setiap push ke branch mana pun dan setiap pull request ke `main` menjalankan lint, typecheck, test, dan build. Setiap push ke `main` juga menjalankan test, mem-build image `backend` dan `frontend`, push ke GitHub Container Registry, lalu men-deploy-nya ke EC2 lewat SSH (`docker compose pull` → migrasi → `docker compose up -d` → reload nginx). Persiapan EC2, secret GitHub yang dibutuhkan, dan catatan HTTPS: [Deployment ke EC2](docs/Moduls/deployment.md).
 
+## AWS S3 (file upload)
+
+PDF soal dan lembar jawaban disimpan di bucket `sipinter-storage` (`ap-southeast-1`). Backend memakai IAM role EC2 (`SiPinterEC2S3Role`), bukan access key, dan butuh IMDSv2 hop limit 2 agar container bisa memakai role tersebut. Isi `S3_BUCKET` dan `AWS_REGION` di `.env.production`, lalu naikkan `client_max_body_size` nginx di atas batas ZIP. Langkah lengkap: [Deployment ke EC2 § 2a](docs/Moduls/deployment.md#2a-penyimpanan-file-s3).
+
 ## AWS RDS (catatan konfigurasi)
 
-Belum ada resource AWS yang dibuat atau diubah oleh proyek ini. Saat menyiapkan RDS:
+Saat menyiapkan RDS:
 
 1. Letakkan RDS di subnet privat; izinkan inbound 5432 hanya dari security group backend. Jangan aktifkan public access kecuali benar-benar diperlukan.
 2. Jalankan migrasi dengan role pemilik schema (mis. master user), lalu buat user aplikasi least-privilege:
@@ -163,6 +175,6 @@ Belum ada resource AWS yang dibuat atau diubah oleh proyek ini. Saat menyiapkan 
 
 ## Status
 
-Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan).
+Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan), kode ujian + format soal + bobot, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, halaman frontend Ujian (daftar, tambah, edit, detail dengan tiga upload dan daftar mahasiswa).
 
-Belum: upload PDF ke S3, AI service Python (FastAPI: OCR + penilaian) dan queue/worker, penulisan jawaban & nilai oleh pipeline, halaman frontend untuk ujian/soal/lembar jawaban/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.
+Belum: AI service Python (FastAPI: OCR + penilaian) dan queue/worker, penulisan jawaban & nilai oleh pipeline, halaman frontend penilaian/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.

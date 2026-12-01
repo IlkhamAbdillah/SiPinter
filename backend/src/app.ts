@@ -2,6 +2,8 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import type { Database } from "./config/database.js";
+import { type FileStorage, UnconfiguredStorage } from "./lib/storage.js";
+import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./lib/upload.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error-handler.js";
 import { originCheck } from "./middlewares/origin-check.js";
 import { answerSheetsRoutes } from "./modules/answer-sheets/answer-sheets.routes.js";
@@ -21,6 +23,9 @@ export type AppOptions = {
   secureCookies?: boolean;
   /** Set when running behind Nginx/a load balancer so req.ip and req.secure are correct. */
   trustProxy?: boolean;
+  /** Where uploaded files go (S3 in production). Without it, uploads fail with 503. */
+  storage?: FileStorage;
+  uploadLimits?: Partial<UploadLimits>;
 };
 
 export function createApp({
@@ -30,7 +35,10 @@ export function createApp({
   sessionTtlHours = 12,
   secureCookies = false,
   trustProxy = false,
+  storage = new UnconfiguredStorage(),
+  uploadLimits,
 }: AppOptions) {
+  const limits: UploadLimits = { ...DEFAULT_UPLOAD_LIMITS, ...uploadLimits };
   const app = express();
   // `__Host-` cookies must be Secure, Path=/ and have no Domain, so they cannot be set by subdomains.
   const sessionCookie = secureCookies ? "__Host-sipinter_session" : "sipinter_session";
@@ -54,8 +62,8 @@ export function createApp({
   );
   app.use("/api/users", usersRoutes(db, sessionCookie));
   app.use("/api/students", studentsRoutes(db, sessionCookie));
-  app.use("/api/exams", examsRoutes(db, sessionCookie));
-  app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie));
+  app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits }));
+  app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

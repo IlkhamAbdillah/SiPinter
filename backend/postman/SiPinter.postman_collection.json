@@ -260,7 +260,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"exam_name\": \"Ujian Postman\",\n  \"exam_date\": \"2026-11-02\"\n}",
+              "raw": "{\n  \"exam_name\": \"Ujian Postman\",\n  \"exam_date\": \"2026-11-02\",\n  \"exam_code\": \"postman{{$timestamp}}\",\n  \"question_types\": [\"multiple_choice\", \"short_answer\", \"essay\"]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1108,6 +1108,244 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "8. File upload (manual)",
+      "description": "Butuh file dari komputer Anda, jadi tidak ikut Run collection. Login dulu (1. Auth), isi variabel examId dengan ujian yang punya exam_code, lalu di tab Body pilih file untuk field `file`. Aturan nama file lembar jawaban: <kode>_<NIM>.pdf atau <kode>.zip. S3 harus aktif (lokal: npm run db:up menjalankan S3 mock).",
+      "item": [
+        {
+          "name": "Unduh template CSV kunci jawaban",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/answer-key/template",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "answer-key",
+                "template"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"CSV\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/csv\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Impor kunci jawaban (CSV)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/answer-key",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "answer-key"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "CSV dari template: nomor;tipe;pertanyaan;kunci_jawaban;bobot;kata_kunci"
+                }
+              ]
+            },
+            "description": "Mengganti SELURUH soal dan kunci jawaban ujian. Semua baris harus valid; jika tidak, respons 422 berisi kesalahan per baris."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload soal (PDF)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/question-paper",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "question-paper"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "PDF soal, nama bebas, maks. 20 MB"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lihat soal (redirect ke S3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/question-paper",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "question-paper"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 302\", () => pm.response.to.have.status(302));",
+                  "pm.test(\"Location ada\", () => pm.expect(pm.response.headers.get(\"Location\")).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "Upload lembar jawaban (PDF/ZIP)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/answer-sheets/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "answer-sheets",
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "<kode>_<NIM>.pdf atau <kode>.zip"
+                },
+                {
+                  "key": "replace",
+                  "value": "false",
+                  "type": "text",
+                  "description": "true = ganti file yang sudah ada (bukan yang verified)"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200/201\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const sheet = pm.response.json().data?.uploaded?.[0];",
+                  "if (sheet) pm.collectionVariables.set(\"sheetId\", sheet.answer_sheet_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lihat PDF lembar jawaban (redirect ke S3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/answer-sheets/{{sheetId}}/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "answer-sheets",
+                "{{sheetId}}",
+                "file"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 302\", () => pm.response.to.have.status(302));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
         }
       ]
     }

@@ -53,7 +53,11 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         lecturer_name: "Budi Santoso",
         exam_name: "Ujian Basis Data",
         exam_date: "2026-10-01",
+        exam_code: "basdat2026",
+        question_types: ["multiple_choice", "essay"],
+        question_paper: null,
         question_count: 5,
+        total_points: 5,
         answer_sheet_count: 3,
         graded_count: 3,
       });
@@ -85,12 +89,20 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
     });
 
     it("creates, updates and deletes an exam owned by the creator", async () => {
-      const created = await post("/api/exams", SITI, { exam_name: "  Ujian Jaringan ", exam_date: "2026-11-02" });
+      const created = await post("/api/exams", SITI, {
+        exam_name: "  Ujian Jaringan ",
+        exam_date: "2026-11-02",
+        exam_code: " UTSJarkom2026 ",
+        question_types: ["essay", "multiple_choice", "essay"],
+      });
       expect(created.status).toBe(201);
       expect(created.body.data).toMatchObject({
         lecturer_id: 2,
         exam_name: "Ujian Jaringan",
         exam_date: "2026-11-02",
+        exam_code: "utsjarkom2026",
+        question_types: ["multiple_choice", "essay"],
+        question_paper: null,
         question_count: 0,
       });
       const path = `/api/exams/${created.body.data.exam_id}`;
@@ -108,7 +120,7 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         .post("/api/exams")
         .set("Origin", "https://evil.example")
         .set("Cookie", cookies[BUDI]!)
-        .send({ exam_name: "x", exam_date: "2026-01-01" });
+        .send({ exam_name: "x", exam_date: "2026-01-01", exam_code: "csrf2026", question_types: ["essay"] });
       expect(res.status).toBe(403);
     });
   });
@@ -212,6 +224,8 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         student_name: "Muhammad Rizky",
         verification_status: "verified",
         has_file: true,
+        original_filename: null,
+        file_uploaded_at: null,
         score: 88.5,
       });
       expect(JSON.stringify(res.body)).not.toContain("dummy/exams");
@@ -293,8 +307,14 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
     it("lists students without their email addresses", async () => {
       const res = await get("/api/students", BUDI);
       expect(res.status).toBe(200);
-      expect(res.body.data).toHaveLength(10);
+      expect(res.body.data).toHaveLength(109);
       expect(res.body.data[0]).toEqual({
+        student_id: "01",
+        name: "Mahasiswa 01",
+        study_program: "Informatika",
+        enrollment_year: 2024,
+      });
+      expect(res.body.data.find((student: { student_id: string }) => student.student_id === "240001")).toEqual({
         student_id: "240001",
         name: "Muhammad Rizky",
         study_program: "Informatika",

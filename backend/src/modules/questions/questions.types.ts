@@ -14,5 +14,7 @@ export type Question = {
   question_number: number;
   question_type: QuestionType;
   question_text: string;
+  /** Weight in the final score. */
+  points: number;
   answer_key: AnswerKey | null;
 };

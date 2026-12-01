@@ -36,7 +36,13 @@ describe("parseEnv", () => {
   it("refuses to run production without TLS", () => {
     expect(() => parseEnv({ ...base, NODE_ENV: "production" })).toThrow(/TLS must be enabled/);
     expect(() =>
-      parseEnv({ ...base, NODE_ENV: "production", DATABASE_SSL: "require", APP_ORIGIN: "https://sipinter.example.com" }),
+      parseEnv({
+        ...base,
+        NODE_ENV: "production",
+        DATABASE_SSL: "require",
+        APP_ORIGIN: "https://sipinter.example.com",
+        S3_BUCKET: "sipinter-storage",
+      }),
     ).not.toThrow();
   });
 
@@ -46,11 +52,38 @@ describe("parseEnv", () => {
   });
 
   it("uses secure cookies in production unless SECURE_COOKIES=false", () => {
-    const prod = { ...base, NODE_ENV: "production", DATABASE_SSL: "require", APP_ORIGIN: "https://sipinter.example.com" };
+    const prod = {
+      ...base,
+      NODE_ENV: "production",
+      DATABASE_SSL: "require",
+      APP_ORIGIN: "https://sipinter.example.com",
+      S3_BUCKET: "sipinter-storage",
+    };
     expect(parseEnv(base).SECURE_COOKIES).toBe(false);
     expect(parseEnv(prod).SECURE_COOKIES).toBe(true);
     expect(parseEnv({ ...prod, SECURE_COOKIES: "false" }).SECURE_COOKIES).toBe(false);
     expect(() => parseEnv({ ...base, SECURE_COOKIES: "yes" })).toThrow(/SECURE_COOKIES/);
+  });
+
+  it("configures S3 storage and upload limits", () => {
+    expect(parseEnv(base).S3_BUCKET).toBeUndefined();
+    expect(parseEnv(base)).toMatchObject({
+      AWS_REGION: "ap-southeast-1",
+      S3_FORCE_PATH_STYLE: false,
+      UPLOAD_MAX_PDF_MB: 20,
+      UPLOAD_MAX_ZIP_MB: 100,
+    });
+    const local = parseEnv({ ...base, S3_BUCKET: "sipinter-dev", S3_ENDPOINT: "http://localhost:9090", S3_FORCE_PATH_STYLE: "true" });
+    expect(local).toMatchObject({ S3_ENDPOINT: "http://localhost:9090", S3_FORCE_PATH_STYLE: true });
+    expect(() => parseEnv({ ...base, UPLOAD_MAX_ZIP_MB: "0" })).toThrow(/UPLOAD_MAX_ZIP_MB/);
+  });
+
+  it("requires a bucket and refuses a custom S3 endpoint in production", () => {
+    const prod = { ...base, NODE_ENV: "production", DATABASE_SSL: "require", APP_ORIGIN: "https://sipinter.example.com" };
+    expect(() => parseEnv(prod)).toThrow(/S3_BUCKET/);
+    expect(() => parseEnv({ ...prod, S3_BUCKET: "sipinter-storage", S3_ENDPOINT: "http://localhost:9090" })).toThrow(
+      /S3_ENDPOINT/,
+    );
   });
 
   it("never includes secret values in the error message", () => {
