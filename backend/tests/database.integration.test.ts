@@ -25,6 +25,7 @@ describe.skipIf(!hasTestDatabase)("database migrations and seeds (integration)",
       "0001_initial_schema.sql",
       "0002_auth_sessions.sql",
       "0003_question_types_and_sheet_status.sql",
+      "0004_exam_code_and_files.sql",
     ]);
     expect(await runMigrations(pool)).toEqual([]);
 
@@ -73,7 +74,7 @@ describe.skipIf(!hasTestDatabase)("database migrations and seeds (integration)",
     `);
     expect(counts.rows[0]).toEqual({
       users: 3,
-      students: 10,
+      students: 109,
       exams: 3,
       questions: 15,
       answer_keys: 15,

@@ -50,7 +50,7 @@ Dari folder root repository:
 ```bash
 cp backend/.env.example backend/.env     # 1. buat file konfigurasi
 npm install              # 2. instal dependency root, backend, dan frontend
-npm run db:up            # 3. nyalakan PostgreSQL di Docker
+npm run db:up            # 3. nyalakan PostgreSQL + S3 mock di Docker
 npm run db:migrate       # 4. buat tabel
 npm run db:seed          # 5. isi data contoh
 npm run dev              # 6. jalankan API + web
@@ -101,8 +101,9 @@ npm run db:up
 - Data disimpan di Docker volume, jadi tetap ada walau container dimatikan.
 - `--wait` membuat perintah menunggu sampai PostgreSQL benar-benar siap (health check `pg_isready`).
 - Port hanya dibuka di `127.0.0.1:5433`, sehingga database tidak bisa diakses dari jaringan lain.
+- Container kedua, `sipinter-dev-s3-1` (image `adobe/s3mock`), meniru AWS S3 di `127.0.0.1:9090` dengan bucket `sipinter-dev`. Semua upload PDF/ZIP di lokal masuk ke sini, bukan ke AWS. Isinya disimpan di volume `s3-data`. Isi bucket bisa dilihat di <http://localhost:9090/sipinter-dev?list-type=2>.
 
-Cek: `docker ps` harus menampilkan `sipinter-dev-postgres-1` dengan status `healthy`.
+Cek: `docker ps` harus menampilkan `sipinter-dev-postgres-1` dan `sipinter-dev-s3-1` dengan status `healthy`/`Up`.
 
 ### 3.5 Buat tabel (migrasi)
 
@@ -180,10 +181,13 @@ npm run dev:web    # hanya frontend
 | <http://localhost:3000/api/health> | `{"data":{"status":"ok"}}`: API hidup |
 | <http://localhost:3000/api/health/db> | `{"data":{"status":"ok","database":"up"}}`: API terhubung ke database |
 | <http://localhost:3000/api/exams> (setelah login) | Daftar ujian milik user yang login, dalam JSON |
+| <http://localhost:3000/exams> (setelah login) | Halaman ujian: tambah ujian, daftar ujian, lalu di halaman tiap ujian upload soal (PDF), kunci jawaban (CSV), dan lembar jawaban (PDF/ZIP) |
 
 **Cara browser mencapai API:** browser selalu memanggil `localhost:3000/api/...`. Next.js meneruskannya ke Express di `localhost:4000`. Karena browser hanya melihat satu origin, cookie sesi tetap aman dan CORS tidak diperlukan.
 
-> **Catatan:** halaman dashboard, ujian, soal, lembar jawaban, dan hasil di frontend **belum terhubung ke API** dan masih menampilkan data kosong. Untuk melihat data ujian, panggil API-nya langsung (bagian 7).
+> **Catatan:** halaman **Ujian** sudah terhubung ke API. Dashboard, Penilaian, dan Rekapitulasi masih data contoh statis.
+
+Mencoba upload lembar jawaban dengan data seed (mahasiswa NIM `01`–`99` tersedia): buka ujian, lihat kodenya (mis. `basdat2026`), lalu unggah `basdat2026_01.pdf` atau ZIP `basdat2026.zip` berisi `basdat2026_01.pdf`, `basdat2026_02.pdf`, ... Nama file wajib mengikuti pola ini; isinya harus PDF sungguhan.
 
 ## 5. Menjalankan test
 
@@ -265,8 +269,8 @@ Semua dijalankan dari root repository.
 | `npm test` | Semua test |
 | `npm run lint` | ESLint backend dan frontend |
 | `npm run typecheck` | Cek tipe TypeScript backend dan frontend |
-| `npm run db:up` | Nyalakan PostgreSQL lokal (Docker) |
-| `npm run db:down` | Matikan PostgreSQL lokal, data tetap ada |
+| `npm run db:up` | Nyalakan PostgreSQL dan S3 mock lokal (Docker) |
+| `npm run db:down` | Matikan PostgreSQL dan S3 mock lokal, data tetap ada |
 | `npm run db:down -- -v` | Matikan **dan hapus seluruh data** lokal |
 | `npm run db:migrate` | Terapkan migrasi yang belum dijalankan |
 | `npm run db:seed` | Kosongkan tabel dan isi ulang data contoh |
@@ -288,6 +292,12 @@ Semua dijalankan dari root repository.
 | `DATABASE_SSL_CA_PATH` | – | Path CA bundle RDS, wajib untuk `verify-full` |
 | `DATABASE_POOL_MAX` | `10` | Jumlah maksimal koneksi database bersamaan |
 | `TEST_DATABASE_URL` | database `sipinter_test` lokal | Database untuk integration test; **namanya wajib berakhiran `_test`** karena isinya dihapus |
+| `S3_BUCKET` | – (contoh: `sipinter-dev`) | Bucket untuk file upload. Kosong = upload dimatikan (`503 STORAGE_NOT_CONFIGURED`). Wajib di produksi |
+| `S3_ENDPOINT` | – (contoh: `http://localhost:9090`) | Alamat S3 mock lokal. **Jangan** diisi di produksi (ditolak) |
+| `S3_FORCE_PATH_STYLE` | `false` (contoh: `true`) | Wajib `true` untuk S3 mock |
+| `AWS_REGION` | `ap-southeast-1` | Region bucket |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | – (contoh: `local-dev`) | Hanya untuk S3 mock (nilai bebas). Di EC2 kredensial datang dari IAM role, jangan diisi |
+| `UPLOAD_MAX_PDF_MB` / `UPLOAD_MAX_ZIP_MB` | `20` / `100` | Batas ukuran upload |
 | `API_INTERNAL_URL` | `http://localhost:4000` | Alamat API yang dipakai Next.js dari sisi server. Set di environment atau `frontend/.env.local`, bukan di `backend/.env` |
 
 Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. Konfigurasi produksi di EC2 memakai `.env.production`; lihat [Deployment ke EC2](deployment.html).
@@ -317,7 +327,9 @@ Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. K
 | Integration test *skipped* | `TEST_DATABASE_URL` tidak di-set, atau nama database tidak berakhiran `_test` |
 | `database "sipinter_test" does not exist` | Volume Docker dibuat sebelum skrip init ditambahkan. Jalankan `docker exec sipinter-dev-postgres-1 psql -U sipinter -c "CREATE DATABASE sipinter_test"` |
 | `Migration ... was modified after it was applied` | File migrasi lama diubah. Kembalikan isinya, lalu buat perubahan di file migrasi baru |
-| Halaman ujian di web kosong padahal API mengembalikan data | Normal untuk saat ini: halaman frontend tersebut belum terhubung ke API |
+| Upload menjawab `503 STORAGE_NOT_CONFIGURED` | `S3_BUCKET` belum ada di `backend/.env`. Salin bagian *File storage* dari `backend/.env.example`, lalu restart API |
+| Upload menjawab `502 STORAGE_UNAVAILABLE` | S3 mock belum menyala (`npm run db:up`, cek `docker ps`) atau `S3_ENDPOINT` salah. Detail ada di log API |
+| Upload lembar jawaban ditolak `INVALID_FILENAME` / `EXAM_CODE_MISMATCH` | Nama file harus `<kode>_<NIM>.pdf` atau `<kode>.zip` dengan kode ujian yang sama persis |
 
 ## 12. Tanpa Docker / memakai AWS RDS
 

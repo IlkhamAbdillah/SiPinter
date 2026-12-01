@@ -60,15 +60,21 @@ VALUES
 ('240009', 'Bagas Ramadhan', 'bagas@example.com', 'Informatika', 2023),
 ('240010', 'Dewi Anggraini', 'dewi@example.com', 'Informatika', 2023);
 
+-- The 99 students used in production have NIM 01-99. Mirror them here
+-- so upload files like utsrekdat2026_01.pdf work locally too.
+INSERT INTO students (student_id, name, study_program, enrollment_year)
+SELECT lpad(n::text, 2, '0'), 'Mahasiswa ' || lpad(n::text, 2, '0'), 'Informatika', 2024
+  FROM generate_series(1, 99) AS n;
+
 
 -- =========================================================
 -- 3. EXAMS
 -- =========================================================
 
-INSERT INTO exams (lecturer_id, exam_name, exam_date) VALUES
-(1, 'Ujian Basis Data', '2026-10-01'),
-(1, 'Ujian Algoritma dan Pemrograman', '2026-10-05'),
-(2, 'Ujian Rekayasa Perangkat Lunak', '2026-10-10');
+INSERT INTO exams (lecturer_id, exam_name, exam_date, exam_code, question_types) VALUES
+(1, 'Ujian Basis Data', '2026-10-01', 'basdat2026', ARRAY['multiple_choice', 'essay']),
+(1, 'Ujian Algoritma dan Pemrograman', '2026-10-05', 'algopro2026', ARRAY['multiple_choice', 'short_answer', 'essay']),
+(2, 'Ujian Rekayasa Perangkat Lunak', '2026-10-10', 'rpl2026', ARRAY['essay']);
 
 
 -- =========================================================

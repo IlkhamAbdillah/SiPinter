@@ -40,6 +40,17 @@ const envSchema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.url())),
+    // ---------- File storage (S3) ----------
+    // Required in production. Unset in development disables uploads (503 STORAGE_NOT_CONFIGURED).
+    // Credentials come from the AWS SDK default chain: the EC2 instance role in production,
+    // AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY for the local S3 mock.
+    S3_BUCKET: z.string().trim().min(3).max(63).optional(),
+    AWS_REGION: z.string().trim().min(1).default("ap-southeast-1"),
+    // Local S3-compatible server only (docker-compose.dev.yml). Rejected in production.
+    S3_ENDPOINT: z.url().optional(),
+    S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("false"),
+    UPLOAD_MAX_PDF_MB: z.coerce.number().int().min(1).max(100).default(20),
+    UPLOAD_MAX_ZIP_MB: z.coerce.number().int().min(1).max(500).default(100),
   })
   .superRefine((env, ctx) => {
     if (env.DATABASE_SSL === "verify-full" && !env.DATABASE_SSL_CA_PATH) {
@@ -51,6 +62,16 @@ const envSchema = z
     }
     if (env.NODE_ENV === "production" && !env.APP_ORIGIN) {
       ctx.addIssue({ code: "custom", path: ["APP_ORIGIN"], message: "Required in production" });
+    }
+    if (env.NODE_ENV === "production" && !env.S3_BUCKET) {
+      ctx.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Required in production" });
+    }
+    if (env.NODE_ENV === "production" && env.S3_ENDPOINT) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["S3_ENDPOINT"],
+        message: "Only for a local S3 mock; remove it in production",
+      });
     }
     if (env.NODE_ENV === "production" && env.DATABASE_SSL === "disable") {
       ctx.addIssue({
@@ -64,6 +85,7 @@ const envSchema = z
     ...env,
     APP_ORIGIN: env.APP_ORIGIN ?? "http://localhost:3000",
     SECURE_COOKIES: env.SECURE_COOKIES === undefined ? env.NODE_ENV === "production" : env.SECURE_COOKIES === "true",
+    S3_FORCE_PATH_STYLE: env.S3_FORCE_PATH_STYLE === "true",
   }));
 
 export type Env = z.infer<typeof envSchema>;

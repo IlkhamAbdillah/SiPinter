@@ -17,25 +17,34 @@
     "user:create:prod": "node dist/db/create-user.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@aws-sdk/s3-request-presigner": "^3.1181.0",
+    "busboy": "^1.6.0",
     "cors": "^2.8.6",
+    "csv-parse": "^7.0.3",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
     "pg": "^8.23.1",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@types/busboy": "^1.5.5",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.18.6",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "eslint": "^9.35.0",
     "supertest": "^7.3.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.71.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "yazl": "^3.3.1"
   },
   "engines": {
     "node": ">=22.12"

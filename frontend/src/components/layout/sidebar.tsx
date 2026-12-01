@@ -9,8 +9,7 @@ import { extendedColor } from "@/utils/extendedColor";
 
 const links = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/answer-sheets", label: "Upload", icon: "upload" },
-  { href: "/exams", label: "Review", icon: "review" },
+  { href: "/exams", label: "Ujian", icon: "upload" },
   { href: "/questions", label: "Penilaian", icon: "grade" },
   { href: "/results", label: "Rekapitulasi", icon: "summary" },
 ] as const;
@@ -30,7 +29,6 @@ function NavIcon({ name }: { name: NavIconName }) {
     <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" {...common}>
       {name === "dashboard" && <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>}
       {name === "upload" && <><path d="M12 16V4m0 0L8 8m4-4 4 4" /><path d="M5 14v5h14v-5" /></>}
-      {name === "review" && <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>}
       {name === "grade" && <><path d="M5 19V5m0 14h15" /><path d="m8 15 3-4 3 2 5-7" /></>}
       {name === "summary" && <><rect x="5" y="4" width="14" height="16" rx="1.5" /><path d="M8 8h8M8 12h8M8 16h4" /></>}
     </svg>

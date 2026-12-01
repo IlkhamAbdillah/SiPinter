@@ -1,6 +1,73 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { AnswerKeyCard } from "@/features/exams/components/answer-key-card";
+import { AnswerSheetList } from "@/features/exams/components/answer-sheet-list";
+import { AnswerSheetsCard } from "@/features/exams/components/answer-sheets-card";
+import { DeleteExamButton } from "@/features/exams/components/delete-exam-button";
+import { QuestionList } from "@/features/exams/components/question-list";
+import { QuestionPaperCard } from "@/features/exams/components/question-paper-card";
+import { Badge, formatDate } from "@/features/exams/components/ui";
+import { type AnswerSheet, type Exam, type Question, questionTypeLabels } from "@/features/exams/types/exam";
+import { serverGet } from "@/lib/server-api";
+import { extendedColor } from "@/utils/extendedColor";
 
 export default async function ExamDetailPage({ params }: { params: Promise<{ examId: string }> }) {
   const { examId } = await params;
-  return <div className="mx-auto max-w-5xl"><Link href="/exams" className="text-sm text-emerald-800">Kembali ke ujian</Link><h1 className="mt-4 text-3xl font-semibold">Detail ujian</h1><p className="mt-2 text-sm text-slate-600">ID ujian: {examId}</p><Link href={`/exams/${examId}/edit`} className="mt-6 inline-block rounded-md border border-slate-300 px-4 py-2 text-sm">Edit ujian</Link></div>;
+  if (!/^\d{1,9}$/.test(examId)) notFound();
+  const [exam, questions, sheets] = await Promise.all([
+    serverGet<Exam>(`/api/exams/${examId}`),
+    serverGet<Question[]>(`/api/exams/${examId}/questions`),
+    serverGet<AnswerSheet[]>(`/api/exams/${examId}/answer-sheets`),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-4">
+      <Link href="/exams" className="font-inter-regular text-xs" style={{ color: extendedColor.action.primary }}>
+        ← Kembali ke daftar ujian
+      </Link>
+
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="font-inter-regular text-2xl" style={{ color: extendedColor.text.primary }}>
+            {exam.exam_name}
+          </h1>
+          <p className="mt-1 font-inter-regular text-xs" style={{ color: extendedColor.text.secondary }}>
+            <span className="font-iosevka-charon-mono-bold" style={{ color: extendedColor.action.primary }}>
+              {exam.exam_code ?? "tanpa kode"}
+            </span>
+            {" · "}
+            {formatDate(exam.exam_date)}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {exam.question_types.map((type) => (
+              <Badge key={type} tone="info">
+                {questionTypeLabels[type]}
+              </Badge>
+            ))}
+          </div>
+        </div>
+        {/* text-xs: globals.css sets `button { font: inherit }` outside a layer, which beats the Button's own size. */}
+        <div className="flex gap-2 text-xs">
+          <Link
+            href={`/exams/${exam.exam_id}/edit`}
+            className="inline-flex h-10 items-center rounded-xl border px-[15px] font-inter-regular text-xs"
+            style={{ borderColor: extendedColor.action.primary, color: extendedColor.action.primary }}
+          >
+            Edit ujian
+          </Link>
+          <DeleteExamButton examId={exam.exam_id} examName={exam.exam_name} />
+        </div>
+      </header>
+
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <QuestionPaperCard exam={exam} />
+        <AnswerKeyCard exam={exam} />
+        <AnswerSheetsCard exam={exam} />
+      </div>
+
+      <QuestionList questions={questions} totalPoints={exam.total_points} />
+
+      <AnswerSheetList sheets={sheets} hasQuestions={exam.question_count > 0} />
+    </div>
+  );
 }

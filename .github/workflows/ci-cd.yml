@@ -177,6 +177,7 @@ jobs:
             trap 'docker logout ghcr.io >/dev/null' EXIT
             cd "$APP_DIR"
             test -f .env.production || { echo "Missing $APP_DIR/.env.production (see .env.production.example)"; exit 1; }
+            grep -q '^S3_BUCKET=.' .env.production || { echo "Missing S3_BUCKET in $APP_DIR/.env.production (see docs/Moduls/deployment.md, section 2a)"; exit 1; }
             ls nginx/conf.d/*.conf >/dev/null 2>&1 || { echo "Missing $APP_DIR/nginx/conf.d/*.conf (see docs/Moduls/deployment.md)"; exit 1; }
             # A container named sipinter-nginx that compose did not create (e.g. made with `docker run`)
             # would block `up`. Stop instead of deleting something we did not create.
