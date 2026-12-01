@@ -4,17 +4,19 @@ import { AnswerKeyCard } from "@/features/exams/components/answer-key-card";
 import { AnswerSheetList } from "@/features/exams/components/answer-sheet-list";
 import { AnswerSheetsCard } from "@/features/exams/components/answer-sheets-card";
 import { DeleteExamButton } from "@/features/exams/components/delete-exam-button";
+import { QuestionList } from "@/features/exams/components/question-list";
 import { QuestionPaperCard } from "@/features/exams/components/question-paper-card";
 import { Badge, formatDate } from "@/features/exams/components/ui";
-import { type AnswerSheet, type Exam, questionTypeLabels } from "@/features/exams/types/exam";
+import { type AnswerSheet, type Exam, type Question, questionTypeLabels } from "@/features/exams/types/exam";
 import { serverGet } from "@/lib/server-api";
 import { extendedColor } from "@/utils/extendedColor";
 
 export default async function ExamDetailPage({ params }: { params: Promise<{ examId: string }> }) {
   const { examId } = await params;
   if (!/^\d{1,9}$/.test(examId)) notFound();
-  const [exam, sheets] = await Promise.all([
+  const [exam, questions, sheets] = await Promise.all([
     serverGet<Exam>(`/api/exams/${examId}`),
+    serverGet<Question[]>(`/api/exams/${examId}/questions`),
     serverGet<AnswerSheet[]>(`/api/exams/${examId}/answer-sheets`),
   ]);
 
@@ -62,6 +64,8 @@ export default async function ExamDetailPage({ params }: { params: Promise<{ exa
         <AnswerKeyCard exam={exam} />
         <AnswerSheetsCard exam={exam} />
       </div>
+
+      <QuestionList questions={questions} totalPoints={exam.total_points} />
 
       <AnswerSheetList sheets={sheets} hasQuestions={exam.question_count > 0} />
     </div>
