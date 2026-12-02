@@ -44,6 +44,7 @@ Deployment EC2 (nginx + frontend + backend) tetap ada dan tetap bisa ditunjukkan
 | Masalah | Tindakan |
 |---|---|
 | vLLM gagal start / GPU kehabisan memori | Restart WSL (`wsl --shutdown`), jalankan ulang `vllm serve` |
+| vLLM gagal dengan `Cubin file saved by TritonBundler not found` | Cache kompilasi basi (WSL menghapus `/tmp`). Di WSL: `rm -rf ~/.cache/vllm/torch_compile_cache /tmp/torchinductor_$USER`, lalu `vllm serve` lagi (start berikutnya lebih lama karena kompilasi ulang) |
 | Laptop mati / terlalu panas | Ganti `OCR_BASE_URL`/`OCR_MODEL`/`OCR_API_KEY` ke API hosted (rencana, belum dipilih) |
 | Semua gagal | Tampilkan hasil yang sudah dinilai sebelumnya (lembar berstatus `pending` dengan skor terisi) |
 

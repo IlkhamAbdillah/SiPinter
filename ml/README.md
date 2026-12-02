@@ -140,18 +140,25 @@ Menghasilkan tabel markdown (CER terbaik di atas) yang bisa langsung ditempel ke
 
 ### Hasil baseline
 
-Laptop RTX 4060 8 GB (WSL2, vLLM 0.34), 150 sampel per set, `--concurrency 8`, 2 Desember 2026.
+Laptop RTX 4060 8 GB (WSL2, vLLM 0.34), 150 sampel per set, `--concurrency 8`, guard aktif, 2 Desember 2026.
 
-| Model | Data | CER | CER loose | WER | s/sample | CER tanpa 1 sampel terburuk |
-|---|---|---|---|---|---|---|
-| lightonocr-3 | iam-line | 4.41% | 3.31% | 15.06% | 1.21 | 4.14% |
-| lightonocr-2-base | iam-line | 4.49% | 3.51% | 14.53% | 0.86 | 3.84% |
-| qwen3-vl-2b | iam-line | 64.45% | 65.70% | 15.40% | 1.82 | 4.30% |
-| qwen3-vl-2b | openhand-ind | 4.01% | 3.73% | 14.19% | 3.16 | 3.74% |
-| lightonocr-3 | openhand-ind | 17.26% | 16.52% | 29.37% | 2.49 | 9.38% |
-| lightonocr-2-base | openhand-ind | 18.71% | 17.52% | 31.20% | 1.59 | 4.31% |
+| Model | Data | CER | CER loose | WER | s/sample | guarded | CER tanpa guard |
+|---|---|---|---|---|---|---|---|
+| **lightonocr-3** | iam-line | **4.36%** | 3.23% | 14.80% | 1.40 | 0 | 4.41% |
+| lightonocr-2-base | iam-line | 4.52% | 3.54% | 15.06% | 1.53 | 0 | 4.49% |
+| qwen3-vl-2b | iam-line | 5.00% | 3.88% | 16.01% | 1.53 | 1 | 64.45% |
+| **lightonocr-3** | openhand-ind | **3.89%** | 3.54% | 15.83% | 2.46 | 1 | 17.26% |
+| qwen3-vl-2b | openhand-ind | 4.09% | 3.82% | 14.52% | 2.86 | 0 | 4.01% |
+| lightonocr-2-base | openhand-ind | 4.30% | 3.98% | 17.00% | 2.81 | 1 | 18.71% |
 
-**Bacaan:** pada sampel normal ketiga model setara (CER ± 4%). Perbedaan besar di tabel datang dari **1–2 keluaran yang berulang tanpa henti** (mis. `100000…` sepanjang 3.800 karakter), yang menyumbang 47–93% seluruh error di set itu. Jadi masalah utama sebelum produksi adalah mencegah pengulangan (batas `max_tokens` sesuai panjang halaman, penalti pengulangan, deteksi keluaran rusak lalu ulangi), bukan memilih model. Untuk demo dipakai `lightonocr-3`; `lightonocr-2-base` paling cepat. `qwen3-vl-2b` hanya muat di 8 GB dengan cache kecil (lihat `--list`), sehingga paling lambat.
+**Bacaan:**
+
+- Tanpa guard, perbedaan besar datang dari **1–2 keluaran rusak** per set: loop (`100000…` sepanjang 3.800 karakter) atau paragraf komentar `Note: ...`. Dengan guard, ketiga model berada di CER ± 4–5%.
+- Loop Qwen sudah hilang dengan *retry* saja (`repetition_penalty`); komentar LightOn dibuang oleh aturan teks.
+- **Pilihan: `lightonocr-3`** (terbaik di kedua set, muat di 8 GB dengan konteks penuh, Apache-2.0). `lightonocr-2-base` adalah checkpoint resmi untuk fine-tuning (arsitektur sama), jadi dipakai untuk bagian training lalu dibandingkan dengan `lightonocr-3`.
+- `qwen3-vl-2b` hanya muat di 8 GB dengan cache kecil (lihat `--list`).
+- Kecepatan antar-run bisa bergeser ± 50% (suhu GPU, kompilasi ulang), jadi jangan menyimpulkan dari selisih kecepatan kecil.
+- Hasil ini **sementara** (OpenHand sintetis, IAM bahasa Inggris). Konfirmasi dengan 20–30 halaman tulisan tangan tim.
 
 ## Cara membaca metrik
 
