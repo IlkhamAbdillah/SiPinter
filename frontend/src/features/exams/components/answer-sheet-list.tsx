@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Button } from "@/components/layout/Button";
 import { apiClient } from "@/lib/api-client";
 import { extendedColor } from "@/utils/extendedColor";
 import { errorMessage } from "../messages";
@@ -77,15 +78,14 @@ export function AnswerSheetList({ sheets, hasQuestions }: { sheets: AnswerSheet[
                   <td className={cell}>{status(sheet, hasQuestions)}</td>
                   <td className={`${cell} whitespace-nowrap text-right`}>
                     {sheet.has_file && (
-                      <a
-                        href={`/api/answer-sheets/${sheet.answer_sheet_id}/file`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mr-3 underline-offset-2 hover:underline"
-                        style={{ color: extendedColor.action.primary }}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="mr-3 h-8"
+                        onClick={() => router.push(`/answer-sheets/${sheet.answer_sheet_id}`)}
                       >
-                        Lihat PDF
-                      </a>
+                        Lihat detail
+                      </Button>
                     )}
                     <button
                       type="button"
