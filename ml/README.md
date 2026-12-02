@@ -13,6 +13,25 @@ python -m venv .venv
 .venv\Scripts\python -m pytest -q
 ```
 
+## 0. Data publik (baseline sementara)
+
+Belum ada dataset publik berisi lembar jawaban ujian tulisan tangan berbahasa Indonesia. Sampai kita punya scan sendiri (bagian 1), dua set publik ini dipakai untuk **peringkat model sementara**:
+
+| Set | Isi | Lisensi | Menguji |
+|---|---|---|---|
+| `openhand-ind` | Teks Indonesia, tulisan tangan **sintetis** (1 baris s.d. satu paragraf), [to-be/OpenHand-Synth](https://huggingface.co/datasets/to-be/OpenHand-Synth) | CC BY 4.0, wajib atribusi: Toon Beerten | bahasa Indonesia, banyak baris |
+| `iam-line` | Tulisan tangan **asli** bahasa Inggris, satu baris per sampel, [Teklia/IAM-line](https://huggingface.co/datasets/Teklia/IAM-line) | MIT | goresan pena asli |
+
+```powershell
+.venv\Scripts\python -m pip install datasets
+.venv\Scripts\python -m ocr_eval.fetch_public --dataset openhand-ind --n 150   # ± 3 menit (men-stream split test)
+.venv\Scripts\python -m ocr_eval.fetch_public --dataset iam-line --n 150
+```
+
+Hasilnya di `data/openhand-ind/` dan `data/iam-line/` dengan format yang sama seperti bagian 1, plus `source.json` (sumber, lisensi, seed). Sampel dipilih acak tapi tetap sama untuk `--seed` yang sama. Teks IAM dirapikan dulu (`bedroom .` → `bedroom.`) supaya CER strict tidak menghukum tanda baca normal.
+
+> Peringkat dari data ini **sementara**: OpenHand bukan tulisan asli, IAM bukan bahasa Indonesia. Konfirmasi 2–3 model teratas dengan scan asli (bagian 1).
+
 ## 1. Siapkan set evaluasi
 
 Kumpulkan **50–100 halaman** asli (beberapa penulis berbeda, jawaban esai), simpan PDF-nya di folder lokal, lalu:
@@ -50,6 +69,30 @@ Satu baris = satu sampel (lihat [`examples/labels.example.jsonl`](examples/label
 
 Model dilayani lewat **vLLM** (endpoint kompatibel OpenAI), sama seperti nanti di produksi. vLLM butuh GPU NVIDIA di Linux: gunakan **WSL2** di laptop, Kaggle/Colab, atau Modal/RunPod.
 
+| Model | GPU | Di mana |
+|---|---|---|
+| `lightonocr-3`, `lightonocr-2-base`, `qwen3-vl-2b` | 8 GB cukup | laptop (WSL2) |
+| `qwen3-vl-4b` | 16 GB | Kaggle (T4) / RunPod |
+| `chandra-2` | 24 GB | RunPod (L4/A10) |
+
+**Laptop (WSL2).** Python bawaan Ubuntu bisa terlalu baru untuk vLLM, jadi pakai venv Python 3.12 lewat [uv](https://docs.astral.sh/uv/):
+
+```bash
+# di dalam WSL (wsl -d Ubuntu)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv venv ~/vllm-env --python 3.12 && source ~/vllm-env/bin/activate
+uv pip install vllm
+
+# Triton butuh compiler C. Tanpa sudo (apt install gcc), pakai Zig dari pip:
+uv pip install ziglang
+mkdir -p ~/bin && printf '#!/bin/sh\nexec %s -m ziglang cc "$@"\n' "$(which python)" > ~/bin/zigcc && chmod +x ~/bin/zigcc
+export CC=~/bin/zigcc    # setiap kali sebelum `vllm serve`
+```
+
+Jalankan satu model saja dalam satu waktu (perintah `serve` dari `--list` sudah memuat `--gpu-memory-utilization 0.85 --max-model-len 8192` agar muat di 8 GB). WSL2 meneruskan `localhost:8000` ke Windows, jadi `ocr_eval.run` tetap dijalankan dari venv Windows. Jika port 8000 sudah dipakai (mis. container Docker lain), tambahkan `--port 8001` pada `vllm serve` dan `--base-url http://localhost:8001/v1` pada `ocr_eval.run`. Start pertama lambat (unduh bobot + kompilasi kernel); berikutnya lebih cepat.
+
+**Cloud.** Clone repo di notebook/pod, jalankan server dan `ocr_eval.run` di sana, lalu bawa pulang folder `results/<run>/`. Atau bawa pulang `predictions.jsonl` saja dan nilai di laptop dengan `--model file --predictions-file ...`. Data publik boleh diunggah ke cloud; **scan mahasiswa tidak**.
+
 ```powershell
 .venv\Scripts\python -m ocr_eval.run --list     # daftar preset + perintah serve
 ```
@@ -75,6 +118,15 @@ Lalu:
 | `--api-key-env OPENROUTER_API_KEY` | ambil API key dari environment variable (jangan tulis key di perintah) |
 | `--model file --predictions-file x.jsonl --name nama` | menilai prediksi yang dibuat di tempat lain (`{"id", "prediction"}` per baris) |
 | `--gpu-price-per-hour` | harga GPU (USD/jam) untuk estimasi biaya per 1000 halaman |
+| `--no-guard` | nilai keluaran mentah, tanpa *guard* (lihat di bawah) |
+
+**Guard keluaran** ([`ocr_eval/guard.py`](ocr_eval/guard.py), aktif secara default). Model OCR kadang rusak dengan dua cara: (1) *loop*, mengulang karakter/frasa sampai batas token; (2) *komentar*, menambahkan paragraf `Note: ...` setelah transkripsi. Guard:
+
+- membatasi `max_tokens` sesuai `kind` (`line` 256, `region` 1024, `page` 4096) agar loop berhenti cepat;
+- jika ada loop, mengulang request sekali dengan `repetition_penalty 1.1`; bila masih loop, bagian yang berulang dipadatkan menjadi satu salinan;
+- membuang paragraf `Note:` di akhir keluaran.
+
+Sampel yang disentuh guard tercatat di kolom `guard` pada `predictions.jsonl` dan dihitung di kolom `guarded` pada tabel perbandingan. AI service nanti memakai modul yang sama.
 
 Setiap run disimpan di `results/<nama>-<waktu>/` (`predictions.jsonl` + `summary.json`).
 
@@ -85,6 +137,21 @@ Setiap run disimpan di `results/<nama>-<waktu>/` (`predictions.jsonl` + `summary
 ```
 
 Menghasilkan tabel markdown (CER terbaik di atas) yang bisa langsung ditempel ke laporan.
+
+### Hasil baseline
+
+Laptop RTX 4060 8 GB (WSL2, vLLM 0.34), 150 sampel per set, `--concurrency 8`, 2 Desember 2026.
+
+| Model | Data | CER | CER loose | WER | s/sample | CER tanpa 1 sampel terburuk |
+|---|---|---|---|---|---|---|
+| lightonocr-3 | iam-line | 4.41% | 3.31% | 15.06% | 1.21 | 4.14% |
+| lightonocr-2-base | iam-line | 4.49% | 3.51% | 14.53% | 0.86 | 3.84% |
+| qwen3-vl-2b | iam-line | 64.45% | 65.70% | 15.40% | 1.82 | 4.30% |
+| qwen3-vl-2b | openhand-ind | 4.01% | 3.73% | 14.19% | 3.16 | 3.74% |
+| lightonocr-3 | openhand-ind | 17.26% | 16.52% | 29.37% | 2.49 | 9.38% |
+| lightonocr-2-base | openhand-ind | 18.71% | 17.52% | 31.20% | 1.59 | 4.31% |
+
+**Bacaan:** pada sampel normal ketiga model setara (CER ± 4%). Perbedaan besar di tabel datang dari **1–2 keluaran yang berulang tanpa henti** (mis. `100000…` sepanjang 3.800 karakter), yang menyumbang 47–93% seluruh error di set itu. Jadi masalah utama sebelum produksi adalah mencegah pengulangan (batas `max_tokens` sesuai panjang halaman, penalti pengulangan, deteksi keluaran rusak lalu ulangi), bukan memilih model. Untuk demo dipakai `lightonocr-3`; `lightonocr-2-base` paling cepat. `qwen3-vl-2b` hanya muat di 8 GB dengan cache kecil (lihat `--list`), sehingga paling lambat.
 
 ## Cara membaca metrik
 

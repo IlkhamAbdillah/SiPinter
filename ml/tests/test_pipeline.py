@@ -105,7 +105,26 @@ def test_main_with_predictions_file_and_compare(tmp_path, capsys):
 
     assert compare.main(["--results", str(results)]) == 0
     table = capsys.readouterr().out
-    assert "| perfect | 2 | 0.00% |" in table
+    assert "| perfect | eval | 2 | 0.00% |" in table
+
+
+def test_compare_latest_keeps_one_run_per_model_and_data_set(tmp_path, capsys):
+    results = tmp_path / "results"
+    runs = [
+        ("m-1", "m", "data/iam-line", "2026-01-01T00:00:00", 0.5),
+        ("m-2", "m", "data/iam-line", "2026-01-02T00:00:00", 0.4),
+        ("m-3", "m", "data/openhand-ind", "2026-01-01T00:00:00", 0.3),
+    ]
+    for run_dir, name, data, created, cer in runs:
+        (results / run_dir).mkdir(parents=True)
+        (results / run_dir / "summary.json").write_text(
+            json.dumps({"name": name, "data": data, "created": created, "cer_strict": cer}), encoding="utf-8"
+        )
+
+    latest = compare.load_summaries(results, latest_only=True)
+    assert [(s["_data"], s["cer_strict"]) for s in latest] == [("iam-line", 0.4), ("openhand-ind", 0.3)]
+    only_iam = compare.load_summaries(results, data="iam-line")
+    assert {s["_dir"] for s in only_iam} == {"m-1", "m-2"}
 
 
 def test_predictions_file_missing_id(tmp_path):

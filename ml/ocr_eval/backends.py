@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .dataset import Sample
+from .guard import MAX_TOKENS_BY_KIND
 
 _MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
@@ -48,9 +49,12 @@ class OpenAICompatibleBackend:
         self.client = OpenAI(base_url=base_url, api_key=api_key or "EMPTY", timeout=timeout)
         self.model = model
         self.prompt = prompt
-        self.params = {"max_tokens": 4096, "temperature": 0.0, **(params or {})}
+        self.params = {"temperature": 0.0, **(params or {})}
 
-    def transcribe(self, sample: Sample) -> str:
+    supports_extra_params = True  # GuardedBackend may retry with a repetition penalty
+
+    def transcribe(self, sample: Sample, extra_params: dict[str, Any] | None = None) -> str:
+        params = {"max_tokens": MAX_TOKENS_BY_KIND.get(sample.kind, 4096), **self.params, **(extra_params or {})}
         content: list[dict[str, Any]] = [
             {"type": "image_url", "image_url": {"url": image_data_url(sample.image)}}
         ]
@@ -59,7 +63,7 @@ class OpenAICompatibleBackend:
         response = self.client.chat.completions.create(
             model=self.model,
             messages=[{"role": "user", "content": content}],
-            **self.params,
+            **params,
         )
         return response.choices[0].message.content or ""
 

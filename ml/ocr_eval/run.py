@@ -25,6 +25,7 @@ from typing import Any
 from . import metrics
 from .backends import Backend, ChandraBackend, OpenAICompatibleBackend, PredictionsFileBackend
 from .dataset import Sample, load_samples
+from .guard import GuardedBackend
 from .presets import PRESETS
 
 
@@ -68,6 +69,7 @@ def evaluate(
             "writer": sample.writer,
             "seconds": round(time.perf_counter() - started, 3),
             "error": error,
+            "guard": getattr(backend, "flags", {}).get(sample.id, []),
             "prediction": prediction,
             **score_sample(sample, prediction),
         }
@@ -78,6 +80,8 @@ def evaluate(
                 sink.flush()
             done = len(rows)
             flag = "  ERROR " + error if error else ""
+            if row["guard"]:
+                flag += "  guard: " + ",".join(row["guard"])
             print(f"[{done}/{len(samples)}] {sample.id}  CER {row['cer_strict']:.3f}  {row['seconds']:.1f}s{flag}")
         return row
 
@@ -108,7 +112,11 @@ def summarize(
     gpu_price_per_hour: float | None = None,
 ) -> dict[str, Any]:
     """Corpus-level (micro-averaged) error rates plus speed and cost estimates."""
-    summary: dict[str, Any] = {"n": len(rows), "n_errors": sum(1 for r in rows if r["error"])}
+    summary: dict[str, Any] = {
+        "n": len(rows),
+        "n_errors": sum(1 for r in rows if r["error"]),
+        "n_guarded": sum(1 for r in rows if r.get("guard")),
+    }
     for mode in metrics.MODES:
         summary[f"cer_{mode}"] = _micro(rows, "char", mode)
         summary[f"wer_{mode}"] = _micro(rows, "word", mode)
@@ -131,6 +139,13 @@ def summarize(
 
 
 def build_backend(args: argparse.Namespace) -> tuple[Backend, dict[str, Any]]:
+    backend, info = _build_raw_backend(args)
+    if args.no_guard:
+        return backend, {**info, "guard": False}
+    return GuardedBackend(backend), {**info, "guard": True}
+
+
+def _build_raw_backend(args: argparse.Namespace) -> tuple[Backend, dict[str, Any]]:
     preset = PRESETS[args.model]
     if preset.backend == "openai":
         model = args.model_id or preset.model
@@ -159,6 +174,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--concurrency", type=int, default=1, help="parallel requests (vLLM batches them)")
     p.add_argument("--limit", type=int, default=None, help="only the first N labeled samples")
     p.add_argument("--gpu-price-per-hour", type=float, default=None, help="USD/hr, for the cost estimate")
+    p.add_argument("--no-guard", action="store_true", help="score raw output (no loop/commentary guard)")
     p.add_argument("--name", default=None, help="run name (default: the preset)")
     p.add_argument("--out", type=Path, default=Path("results"), help="results folder")
     args = p.parse_args(argv)

@@ -5,7 +5,7 @@ title: Cara Menjalankan Proyek
 
 # Cara Menjalankan SiPinter Secara Lokal
 
-Panduan ini menjalankan seluruh aplikasi di komputer Anda: database PostgreSQL (Docker), backend Express, dan frontend Next.js. Setiap langkah disertai penjelasan **apa yang sebenarnya terjadi**. Gambaran arsitekturnya ada di [Arsitektur Sistem](architecture.html).
+Panduan ini menjalankan seluruh aplikasi di komputer Anda: database PostgreSQL (Docker), backend Express, dan frontend Next.js. Setiap langkah disertai penjelasan **apa yang sebenarnya terjadi**. Gambaran arsitekturnya ada di [Arsitektur Sistem](architecture.html). Rencana demo dengan model AI di laptop ada di [Rencana Demo (Laptop)](demo-laptop.html).
 
 ## Daftar isi
 
