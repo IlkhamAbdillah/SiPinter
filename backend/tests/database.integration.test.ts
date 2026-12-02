@@ -28,6 +28,7 @@ describe.skipIf(!hasTestDatabase)("database migrations and seeds (integration)",
       "0004_exam_code_and_files.sql",
       "0005_answer_scores_and_corrections.sql",
       "0006_lecturer_scores.sql",
+      "0007_ai_provider_settings.sql",
     ]);
     expect(await runMigrations(pool)).toEqual([]);
 
@@ -35,6 +36,7 @@ describe.skipIf(!hasTestDatabase)("database migrations and seeds (integration)",
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
     expect(rows.map((row) => row.table_name)).toEqual([
+      "ai_provider_settings",
       "answer_keys",
       "answer_sheets",
       "answers",

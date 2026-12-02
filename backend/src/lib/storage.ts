@@ -28,7 +28,15 @@ export interface FileStorage {
   deletePrefix(prefix: string): Promise<void>;
   /** A short-lived URL the browser can open directly. */
   presignGet(key: string, options: PresignOptions): Promise<string>;
+  /**
+   * Connectivity test: writes and deletes a tiny object, the same permissions uploads need
+   * (no s3:ListBucket). Throws like the other methods when storage is unreachable.
+   */
+  check(): Promise<void>;
 }
+
+/** Key of the object written by `check()`. */
+export const CONNECTIVITY_PROBE_KEY = "_connectivity/probe.txt";
 
 export const storageUnavailable = () =>
   new HttpError(502, "STORAGE_UNAVAILABLE", "File storage is unavailable, please try again later");
@@ -63,6 +71,20 @@ export class S3Storage implements FileStorage {
         }),
       ),
     );
+  }
+
+  async check(): Promise<void> {
+    await this.call("put", () =>
+      this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: CONNECTIVITY_PROBE_KEY,
+          Body: `sipinter connectivity check ${new Date().toISOString()}`,
+          ContentType: "text/plain",
+        }),
+      ),
+    );
+    await this.deleteObjects([CONNECTIVITY_PROBE_KEY]);
   }
 
   async deleteObjects(keys: string[]): Promise<void> {
@@ -138,6 +160,9 @@ export class UnconfiguredStorage implements FileStorage {
   async presignGet(): Promise<string> {
     this.fail();
   }
+  async check(): Promise<void> {
+    this.fail();
+  }
 }
 
 /** Test double that keeps objects in memory. */
@@ -147,22 +172,25 @@ export class InMemoryStorage implements FileStorage {
   failing = false;
 
   async putFile(key: string, localPath: string, _size: number, contentType: string): Promise<void> {
-    this.check();
+    this.failIfFailing();
     this.objects.set(key, { body: await readFile(localPath), contentType });
   }
   async deleteObjects(keys: string[]): Promise<void> {
-    this.check();
+    this.failIfFailing();
     for (const key of keys) this.objects.delete(key);
   }
   async deletePrefix(prefix: string): Promise<void> {
-    this.check();
+    this.failIfFailing();
     for (const key of [...this.objects.keys()]) if (key.startsWith(prefix)) this.objects.delete(key);
   }
   async presignGet(key: string, { expiresIn }: PresignOptions): Promise<string> {
-    this.check();
+    this.failIfFailing();
     return `https://storage.test/${key}?expires=${expiresIn}`;
   }
-  private check(): void {
+  async check(): Promise<void> {
+    this.failIfFailing();
+  }
+  private failIfFailing(): void {
     if (this.failing) throw storageUnavailable();
   }
 }

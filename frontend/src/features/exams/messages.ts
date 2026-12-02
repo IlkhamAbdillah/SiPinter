@@ -21,6 +21,10 @@ const messages: Record<string, string> = {
   ANSWER_SHEET_NOT_GRADED: "Lembar jawaban belum dinilai sehingga belum bisa diverifikasi.",
   QUESTION_NOT_FOUND: "Soal tidak ditemukan di ujian ini.",
   SCORE_ABOVE_POINTS: "Nilai tidak boleh melebihi bobot soal.",
+  FORBIDDEN: "Hanya admin yang boleh mengubah pengaturan ini.",
+  SETTINGS_ENCRYPTION_NOT_CONFIGURED:
+    "SETTINGS_ENCRYPTION_KEY belum diisi di server, jadi API key tidak bisa disimpan.",
+  AI_PROVIDER_INCOMPLETE: "Lengkapi dulu pengaturan provider ini (model, API key, atau base URL).",
   DUPLICATE_STUDENT: "Ada lebih dari satu file untuk NIM yang sama di dalam ZIP.",
   NOT_A_PDF: "Bukan file PDF.",
   INVALID_ENTRY: "File di dalam ZIP rusak atau tidak didukung.",

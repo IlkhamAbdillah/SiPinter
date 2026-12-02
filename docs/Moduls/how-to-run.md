@@ -298,6 +298,8 @@ Semua dijalankan dari root repository.
 | `AWS_REGION` | `ap-southeast-1` | Region bucket |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | – (contoh: `local-dev`) | Hanya untuk S3 mock (nilai bebas). Di EC2 kredensial datang dari IAM role, jangan diisi |
 | `UPLOAD_MAX_PDF_MB` / `UPLOAD_MAX_ZIP_MB` | `20` / `100` | Batas ukuran upload |
+| `SETTINGS_ENCRYPTION_KEY` | – | 32 byte acak, base64 (`openssl rand -base64 32`). Mengenkripsi API key AI provider yang disimpan dari halaman Pengaturan. Kosong = API key tidak bisa disimpan (`503`). Jika diganti, API key tersimpan harus diisi ulang |
+| `AI_SERVICE_URL` | – | Alamat AI service (OCR + penilaian) untuk tes konektivitas, mis. `http://ai-service:8000`. Kosong = "belum dikonfigurasi" |
 | `API_INTERNAL_URL` | `http://localhost:4000` | Alamat API yang dipakai Next.js dari sisi server. Set di environment atau `frontend/.env.local`, bukan di `backend/.env` |
 
 Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. Konfigurasi produksi di EC2 memakai `.env.production`; lihat [Deployment ke EC2](deployment.html).

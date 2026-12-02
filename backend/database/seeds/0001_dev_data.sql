@@ -18,6 +18,7 @@
 -- =========================================================
 
 TRUNCATE TABLE
+    ai_provider_settings,
     sessions,
     scores,
     answers,

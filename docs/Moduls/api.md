@@ -20,6 +20,7 @@ Dokumentasi seluruh endpoint Express API (`backend/`). Gambaran arsitektur backe
 - [Soal (PDF)](#soal-pdf)
 - [Answer sheets & hasil](#answer-sheets--hasil)
 - [Upload lembar jawaban (PDF/ZIP)](#upload-lembar-jawaban-pdfzip)
+- [Settings (admin)](#settings-admin)
 - [Kode error](#kode-error)
 - [Testing dengan Postman](#testing-dengan-postman)
 
@@ -493,6 +494,59 @@ curl -b jar -F "file=@utsrekdat2026_05.pdf" -F "replace=true" http://localhost:4
 
 ---
 
+## Settings (admin)
+
+Halaman **Pengaturan** untuk developer/admin. Semua endpoint di bawah `/api/settings` butuh login **admin** (dosen: `403 FORBIDDEN`).
+
+### AI provider
+
+Provider yang didukung: `anthropic`, `openai`, `gemini`, `self_hosted` (server OpenAI-compatible, mis. Ollama `http://host:11434/v1`). API key disimpan **terenkripsi** (AES-256-GCM dengan `SETTINGS_ENCRYPTION_KEY`) dan tidak pernah dikirim balik; respons hanya berisi `has_api_key`. Maksimal satu provider aktif; AI service nantinya memakai provider aktif ini.
+
+| Method & path | Body | Sukses | Keterangan |
+| --- | --- | --- | --- |
+| `GET /api/settings/ai` | – | `200` pengaturan | Semua provider, juga yang belum diisi |
+| `PUT /api/settings/ai/:provider` | `{ "model"?, "base_url"?, "api_key"? }` | `200` pengaturan | Field yang tidak dikirim tidak berubah. `""` mengosongkan `model`/`base_url`; `"api_key": null` menghapus key |
+| `PUT /api/settings/ai/active` | `{ "provider": "anthropic" }` atau `{ "provider": null }` | `200` pengaturan | Hanya provider lengkap: `model`, API key (kecuali `self_hosted`), dan `base_url` (wajib untuk `self_hosted`) |
+| `POST /api/settings/ai/:provider/test` | `{ "base_url"?, "api_key"?, "model"? }` (opsional) | `200` hasil tes | Memanggil endpoint daftar model provider (tidak memakai token) dan mengembalikan `models`. Field di body dipakai **sebagai ganti** nilai tersimpan untuk panggilan ini saja (tidak disimpan), jadi daftar model bisa diambil sebelum menyimpan. Model tidak wajib. Lihat hasil tes di bawah |
+
+```json
+{
+  "data": {
+    "encryption_configured": true,
+    "active_provider": "anthropic",
+    "providers": [
+      { "provider": "anthropic", "model": "claude-sonnet-5-5", "base_url": null, "has_api_key": true, "is_active": true, "updated_at": "2026-12-02T10:00:00.000Z" },
+      { "provider": "openai", "model": null, "base_url": null, "has_api_key": false, "is_active": false, "updated_at": null }
+    ]
+  }
+}
+```
+
+`base_url` harus `http`/`https`, tanpa alamat link-local (`169.254.x.x`, metadata EC2). Kosong = endpoint resmi provider.
+
+Error: `400 VALIDATION_ERROR`, `409 AI_PROVIDER_INCOMPLETE` (`details.missing`: `model` / `api_key` / `base_url`; juga saat field yang dibutuhkan provider aktif dihapus), `503 SETTINGS_ENCRYPTION_NOT_CONFIGURED` (menyimpan API key tanpa `SETTINGS_ENCRYPTION_KEY`).
+
+### Tes konektivitas
+
+`GET /api/settings/connectivity/:target`, `target` ∈ `database` (`SELECT 1`), `storage` (tulis lalu hapus objek kecil `_connectivity/probe.txt` di S3), `ai_service` (`GET {AI_SERVICE_URL}/health`), `ai_provider` (tes provider aktif). Browser → nginx → frontend/backend dites langsung dari browser.
+
+Endpoint tes (termasuk `POST .../test`) selalu menjawab `200`; hasilnya ada di `status`:
+
+```json
+{ "data": { "status": "up", "code": "OK", "latency_ms": 212, "models": ["claude-sonnet-5-5"], "provider": "anthropic" } }
+```
+
+| `status` | `code` | Arti |
+| --- | --- | --- |
+| `up` | `OK` | Terhubung |
+| `up` | `MODEL_NOT_FOUND` | Terhubung, tetapi model yang disimpan tidak ada di daftar model provider |
+| `not_configured` | `NOT_CONFIGURED`, `INCOMPLETE` | Env/pengaturan belum diisi |
+| `down` | `TIMEOUT`, `UNREACHABLE` | Tidak merespons / tidak bisa dihubungi |
+| `down` | `AUTH_REJECTED`, `HTTP_ERROR` | Provider/service menjawab 401/403 atau error lain (`http_status`). Isi respons provider tidak diteruskan |
+| `down` | `KEY_UNREADABLE` | API key tersimpan tidak bisa didekripsi (`SETTINGS_ENCRYPTION_KEY` hilang/berubah) |
+
+---
+
 ## Kode error
 
 | HTTP | `code` | Arti |
@@ -515,6 +569,8 @@ curl -b jar -F "file=@utsrekdat2026_05.pdf" -F "replace=true" http://localhost:4
 | 422 | `INVALID_ANSWER_KEY`, `INVALID_CSV_HEADER`, `INVALID_CSV`, `EMPTY_ANSWER_KEY`, `TOO_MANY_QUESTIONS` | CSV kunci jawaban tidak valid |
 | 422 | `QUESTION_TYPE_NOT_ENABLED`, `INVALID_CHOICE` | Tipe soal tidak dicentang di ujian / kunci pilgan bukan A–E |
 | 422 | `SCORE_ABOVE_POINTS` | Nilai dosen melebihi bobot soal |
+| 409 | `AI_PROVIDER_INCOMPLETE` | Provider AI belum lengkap untuk diaktifkan (`details.missing`) |
+| 503 | `SETTINGS_ENCRYPTION_NOT_CONFIGURED` | `SETTINGS_ENCRYPTION_KEY` belum diisi, API key tidak bisa disimpan |
 | 429 | `TOO_MANY_REQUESTS` | Terlalu banyak percobaan login (lihat header `Retry-After`) |
 | 500 | `INTERNAL_ERROR` | Error di server (detail hanya di log server) |
 | 502 | `STORAGE_UNAVAILABLE` | S3 gagal dihubungi (detail hanya di log server) |
