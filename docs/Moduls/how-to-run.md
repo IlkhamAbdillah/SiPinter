@@ -185,7 +185,7 @@ npm run dev:web    # hanya frontend
 
 **Cara browser mencapai API:** browser selalu memanggil `localhost:3000/api/...`. Next.js meneruskannya ke Express di `localhost:4000`. Karena browser hanya melihat satu origin, cookie sesi tetap aman dan CORS tidak diperlukan.
 
-> **Catatan:** halaman **Ujian** sudah terhubung ke API. Dashboard, Penilaian, dan Rekapitulasi masih data contoh statis.
+> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions`), **Penilaian** (`/answer-sheets/[id]`: PDF lembar jawaban di samping jawaban hasil OCR yang bisa dikoreksi dosen, tab per tipe soal dengan nilai dosen per soal untuk isian/uraian, verifikasi) dan **Rekapitulasi** (`/results`) sudah terhubung ke API. Dashboard masih data contoh statis. Nilai baru muncul setelah pipeline penilaian (AI service) tersedia; data seed sudah berisi contoh nilai.
 
 Mencoba upload lembar jawaban dengan data seed (mahasiswa NIM `01`–`99` tersedia): buka ujian, lihat kodenya (mis. `basdat2026`), lalu unggah `basdat2026_01.pdf` atau ZIP `basdat2026.zip` berisi `basdat2026_01.pdf`, `basdat2026_02.pdf`, ... Nama file wajib mengikuti pola ini; isinya harus PDF sungguhan.
 

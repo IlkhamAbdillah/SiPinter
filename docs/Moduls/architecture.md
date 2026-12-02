@@ -61,7 +61,7 @@ Prinsip utama:
 
 | Komponen | Teknologi | Tanggung jawab | Status |
 | --- | --- | --- | --- |
-| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload; penilaian/hasil masih placeholder) |
+| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload, Penilaian dengan koreksi OCR dan nilai dosen, Rekapitulasi + unduh CSV; dashboard masih placeholder) |
 | **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil) |
 | **AI Service** | Python, FastAPI | OCR, pemrosesan jawaban, penilaian pilihan ganda/jawaban singkat/esai | Belum |
 | **Queue / Worker** | Redis atau AWS SQS (opsional) | Memproses banyak file secara batch tanpa membebani API | Belum |
@@ -266,6 +266,9 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 | `backend/database/migrations/0001_initial_schema.sql` | Skema awal semua tabel, constraint, dan index |
 | `backend/database/migrations/0002_auth_sessions.sql` | Constraint role & email, tabel `sessions` |
 | `backend/database/migrations/0003_question_types_and_sheet_status.sql` | Nilai yang diizinkan untuk `question_type` dan `verification_status` |
+| `backend/database/migrations/0004_exam_code_and_files.sql` | Kode ujian, tipe soal yang dicentang, bobot soal (`points`), metadata file soal dan lembar jawaban di S3 |
+| `backend/database/migrations/0005_answer_scores_and_corrections.sql` | Skor per jawaban (`answers.score`, 0–1) dan koreksi OCR oleh dosen (`original_answer_text`, `corrected_at`) |
+| `backend/database/migrations/0006_lecturer_scores.sql` | Nilai dosen per jawaban (`lecturer_score`, `lecturer_scored_at`) dan kemiripan semantik dari pipeline (`similarity`) |
 | `backend/database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa, 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
 
 - Migrasi dijalankan berurutan, masing-masing dalam satu transaksi, dan dicatat di tabel `schema_migrations` beserta checksum. **File migrasi yang sudah diterapkan tidak boleh diubah**; perubahan skema selalu lewat file baru.

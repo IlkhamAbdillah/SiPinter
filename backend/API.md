@@ -338,7 +338,7 @@ Error: `404 QUESTION_PAPER_NOT_FOUND`, `415 UNSUPPORTED_FILE_TYPE`, `413 FILE_TO
 
 ## Answer sheets & hasil
 
-Satu lembar jawaban = jawaban satu mahasiswa untuk satu ujian. Jawaban (`answers`) dan nilai (`score`) hanya bisa **dibaca**: keduanya nantinya diisi oleh pipeline penilaian otomatis (AI service), bukan dari browser. PDF diunggah lewat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip); `has_file` menunjukkan apakah PDF sudah ada (lokasi file di S3 tidak pernah dikirim ke client).
+Satu lembar jawaban = jawaban satu mahasiswa untuk satu ujian. Jawaban (`answers`) dan nilai (`score`) diisi oleh pipeline penilaian otomatis (AI service). Dari browser, dosen bisa **mengoreksi teks jawaban** jika hasil OCR salah (lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr)) dan **menetapkan nilai tiap soal** yang menggantikan skor sistem (lihat [nilai dosen](#nilai-dosen-per-soal)); nilai akhir lembar selalu dihitung API dari nilai per soal. PDF diunggah lewat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip); `has_file` menunjukkan apakah PDF sudah ada (lokasi file di S3 tidak pernah dikirim ke client).
 
 Objek ringkasan lembar jawaban:
 
@@ -352,9 +352,12 @@ Objek ringkasan lembar jawaban:
   "has_file": true,
   "original_filename": "basdat2026_01.pdf",
   "file_uploaded_at": "2026-12-01T10:07:00.000Z",
-  "score": 88.5
+  "score": 88.5,
+  "type_scores": { "multiple_choice": 95, "essay": 82.5 }
 }
 ```
+
+`score` adalah nilai akhir 0–100 (`null` sampai dinilai). `type_scores` berisi nilai 0–100 per tipe soal yang ada di ujian (`multiple_choice`, `short_answer`, `essay`), dihitung dengan rumus bobot yang sama: `Σ(skor jawaban × points) / Σ points × 100` untuk soal bertipe itu saja (skor jawaban = nilai dosen jika ada, selain itu skor sistem); soal yang tidak dijawab dihitung 0. Nilainya `null` selama lembar belum dinilai atau pipeline belum mengisi skor per jawaban untuk tipe itu.
 
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
@@ -364,9 +367,11 @@ Objek ringkasan lembar jawaban:
 | `GET /api/answer-sheets/:sheetId` | – | `200` detail | Lihat di bawah |
 | `GET /api/answer-sheets/:sheetId/file` | – | `302` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF-nya |
 | `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ "student_answer_text": "..." }` | `200` detail | Koreksi teks jawaban hasil OCR. Lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr) |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ "points": 4.5 }` | `200` detail | Nilai dosen untuk satu soal. Lihat [nilai dosen](#nilai-dosen-per-soal) |
 | `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban, nilai, dan PDF-nya di S3 |
 
-Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian; untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`.
+Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian beserta bobot (`points`) dan kunci jawabannya (`correct_answer`, `null` jika belum ada); untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`. `score` per jawaban adalah bagian dari bobot soal yang diberikan pipeline (0–1, mis. `0.8` dari bobot 5 = 4 poin), `null` jika belum dinilai. `similarity` adalah kemiripan semantik dengan kunci jawaban dari pipeline (0–1, untuk isian dan uraian). `lecturer_score` adalah nilai dosen dalam bentuk yang sama (0–1) dan menggantikan `score` saat dihitung; `lecturer_scored_at` waktu nilai itu ditetapkan. `original_answer_text` berisi teks OCR sebelum koreksi pertama dosen dan `corrected_at` waktu koreksi terakhir (keduanya `null` jika belum pernah dikoreksi).
 
 ```json
 {
@@ -380,6 +385,7 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
     "original_filename": null,
     "file_uploaded_at": null,
     "score": 88.5,
+    "type_scores": { "essay": 88.5 },
     "exam_name": "Ujian Basis Data",
     "answers": [
       {
@@ -387,8 +393,16 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
         "question_number": 1,
         "question_type": "essay",
         "question_text": "Jelaskan perbedaan primary key dan foreign key.",
+        "points": 1,
+        "correct_answer": "Primary key mengidentifikasi baris secara unik, sedangkan foreign key mereferensikan key pada tabel lain.",
         "answer_id": 1,
-        "student_answer_text": "Primary key adalah identitas unik, sedangkan foreign key menghubungkan tabel."
+        "student_answer_text": "Primary key adalah identitas unik, sedangkan foreign key menghubungkan tabel.",
+        "score": 0.95,
+        "similarity": 0.93,
+        "lecturer_score": null,
+        "lecturer_scored_at": null,
+        "original_answer_text": null,
+        "corrected_at": null
       }
     ]
   }
@@ -396,6 +410,27 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
 ```
 
 Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `404 ANSWER_SHEET_FILE_NOT_FOUND`, `409 ANSWER_SHEET_EXISTS` (mahasiswa sudah punya lembar jawaban di ujian ini), `422 UNKNOWN_STUDENT` (NIM tidak ada), `409 ANSWER_SHEET_NOT_GRADED` (verifikasi sebelum ada nilai), `400 VALIDATION_ERROR`.
+
+### Koreksi jawaban hasil OCR
+
+`PUT /api/answer-sheets/:sheetId/answers/:questionId` dengan body `{ "student_answer_text": "..." }` (maks. 20.000 karakter; teks kosong berarti soal tidak dijawab). Dipakai dosen di halaman penilaian ketika OCR salah membaca jawaban.
+
+- Jika baris jawaban belum ada (OCR tidak menemukan jawaban), baris baru dibuat.
+- Teks dari pipeline disimpan di `original_answer_text` pada koreksi pertama; koreksi berikutnya tidak menimpanya.
+- Skor sistem, kemiripan, dan nilai dosen untuk jawaban itu serta **nilai akhir lembar dihapus**, karena dihitung dari teks yang salah. Jawaban itu perlu dinilai ulang oleh pipeline atau diberi [nilai dosen](#nilai-dosen-per-soal); skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
+- Lembar yang sudah `verified` ditolak (`409 ANSWER_SHEET_VERIFIED`); kembalikan ke `pending` dulu.
+
+Respons: `200` detail lembar jawaban. Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND` (soal bukan milik ujian lembar ini), `409 ANSWER_SHEET_VERIFIED`, `400 VALIDATION_ERROR`.
+
+### Nilai dosen per soal
+
+`PUT /api/answer-sheets/:sheetId/answers/:questionId/score` dengan body `{ "points": 4.5 }`: poin yang diberikan dosen untuk satu soal, dari `0` sampai bobot soal (maks. 2 desimal). `{ "points": null }` menghapus nilai dosen sehingga skor sistem dipakai lagi.
+
+- Disimpan di `lecturer_score` (poin ÷ bobot) dan menggantikan skor sistem. Pipeline tidak pernah menimpanya.
+- Setelah itu **nilai akhir lembar dihitung ulang**: `Σ(nilai per soal × points) / Σ points × 100`, dengan nilai per soal = nilai dosen jika ada, selain itu skor sistem; soal yang tidak dijawab dihitung 0. Selama ada soal terjawab yang belum punya skor sama sekali, lembar belum punya nilai akhir (`score` `null`).
+- Lembar yang sudah `verified` ditolak (`409 ANSWER_SHEET_VERIFIED`).
+
+Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND`, `409 ANSWER_SHEET_VERIFIED`, `422 SCORE_ABOVE_POINTS` (melebihi bobot soal), `400 VALIDATION_ERROR`.
 
 ---
 
@@ -467,13 +502,14 @@ curl -b jar -F "file=@utsrekdat2026_05.pdf" -F "replace=true" http://localhost:4
 | 404 | `EXAM_NOT_FOUND`, `QUESTION_NOT_FOUND`, `ANSWER_SHEET_NOT_FOUND` | Data tidak ada atau bukan milik Anda |
 | 404 | `QUESTION_PAPER_NOT_FOUND`, `ANSWER_SHEET_FILE_NOT_FOUND` | File belum diunggah |
 | 409 | `EMAIL_TAKEN`, `EXAM_CODE_TAKEN`, `QUESTION_NUMBER_TAKEN`, `QUESTION_TYPE_IN_USE`, `ANSWER_SHEET_EXISTS`, `ANSWER_SHEET_NOT_GRADED` | Konflik dengan data yang ada |
-| 409 | `EXAM_CODE_MISSING`, `EXAM_ALREADY_GRADED`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `UPLOAD_CONFLICT` | Upload tidak bisa diproses dalam kondisi data saat ini |
+| 409 | `EXAM_CODE_MISSING`, `EXAM_ALREADY_GRADED`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `UPLOAD_CONFLICT` | Upload atau koreksi jawaban tidak bisa diproses dalam kondisi data saat ini |
 | 413 | `FILE_TOO_LARGE` | File melebihi batas (`details.max_bytes`). nginx juga bisa menjawab 413 (HTML) jika melebihi `client_max_body_size` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE`, `UNSUPPORTED_FILE_TYPE` | Bukan `multipart/form-data`, atau jenis file salah |
 | 422 | `UNKNOWN_STUDENT` | NIM tidak terdaftar di tabel `students` |
 | 422 | `INVALID_FILENAME`, `EXAM_CODE_MISMATCH`, `INVALID_ZIP`, `ZIP_TOO_MANY_FILES`, `ZIP_TOO_LARGE` | Nama atau isi file upload tidak sesuai aturan |
 | 422 | `INVALID_ANSWER_KEY`, `INVALID_CSV_HEADER`, `INVALID_CSV`, `EMPTY_ANSWER_KEY`, `TOO_MANY_QUESTIONS` | CSV kunci jawaban tidak valid |
 | 422 | `QUESTION_TYPE_NOT_ENABLED`, `INVALID_CHOICE` | Tipe soal tidak dicentang di ujian / kunci pilgan bukan A–E |
+| 422 | `SCORE_ABOVE_POINTS` | Nilai dosen melebihi bobot soal |
 | 429 | `TOO_MANY_REQUESTS` | Terlalu banyak percobaan login (lihat header `Retry-After`) |
 | 500 | `INTERNAL_ERROR` | Error di server (detail hanya di log server) |
 | 502 | `STORAGE_UNAVAILABLE` | S3 gagal dihubungi (detail hanya di log server) |

@@ -796,6 +796,109 @@
           ]
         },
         {
+          "name": "Koreksi jawaban hasil OCR",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/answer-sheets/{{sheetId}}/answers/{{questionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "answer-sheets",
+                "{{sheetId}}",
+                "answers",
+                "{{questionId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_answer_text\": \"Jawaban yang benar menurut dosen\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Mengoreksi teks jawaban hasil OCR untuk satu soal. Nilai jawaban itu dan nilai akhir lembar dihapus (perlu dinilai ulang). Ditolak 409 jika lembar sudah diverifikasi."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"jawaban terkoreksi, nilai dihapus\", () => {",
+                  "  const data = pm.response.json().data;",
+                  "  const answer = data.answers.find((a) => a.question_id === Number(pm.collectionVariables.get(\"questionId\")));",
+                  "  pm.expect(answer.corrected_at).to.be.a(\"string\");",
+                  "  pm.expect(data.score).to.equal(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nilai dosen untuk satu soal",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/answer-sheets/{{sheetId}}/answers/{{questionId}}/score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "answer-sheets",
+                "{{sheetId}}",
+                "answers",
+                "{{questionId}}",
+                "score"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"points\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Poin dari dosen untuk satu soal (0 sampai bobot soal; null = pakai skor sistem). Nilai akhir lembar dihitung ulang dari semua soal."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"nilai dosen tersimpan\", () => {",
+                  "  const answer = pm.response.json().data.answers.find((a) => a.question_id === Number(pm.collectionVariables.get(\"questionId\")));",
+                  "  pm.expect(answer.lecturer_score).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Verifikasi sebelum dinilai (409)",
           "request": {
             "method": "PATCH",

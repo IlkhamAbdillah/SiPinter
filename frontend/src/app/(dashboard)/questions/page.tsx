@@ -1,5 +1,64 @@
-import { EmptyState } from "@/components/shared/empty-state";
+import Link from "next/link";
 
-export default function QuestionsPage() {
-  return <div className="mx-auto max-w-5xl"><p className="text-sm text-slate-500">Bank soal</p><h1 className="mt-1 text-3xl font-semibold">Pertanyaan</h1><EmptyState title="Belum ada pertanyaan" description="Pertanyaan ujian yang dibuat akan tercatat di sini." /></div>;
+import { Badge, Card, CardHeading, formatDate } from "@/features/exams/components/ui";
+import type { Exam } from "@/features/exams/types/exam";
+import { serverGet } from "@/lib/server-api";
+import { extendedColor } from "@/utils/extendedColor";
+
+export default async function QuestionsPage() {
+  const exams = await serverGet<Exam[]>("/api/exams");
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-4">
+      <header>
+        <h1 className="font-inter-regular text-2xl" style={{ color: extendedColor.text.primary }}>
+          Soal & Kunci Jawaban
+        </h1>
+        <p className="mt-1 font-inter-regular text-xs leading-5" style={{ color: extendedColor.text.secondary }}>
+          Pilih ujian untuk melihat daftar soal beserta kunci jawabannya.
+        </p>
+      </header>
+
+      <Card labelledBy="questions-exam-list-heading">
+        <div className="flex items-center justify-between gap-2">
+          <CardHeading id="questions-exam-list-heading" title="Daftar ujian" />
+          <Badge tone="info">{exams.length} ujian</Badge>
+        </div>
+        {exams.length === 0 ? (
+          <p className="mt-4 font-inter-regular text-xs" style={{ color: extendedColor.text.secondary }}>
+            Belum ada ujian. Buat ujian terlebih dahulu.
+          </p>
+        ) : (
+          <ul className="mt-3">
+            {exams.map((exam) => (
+              <li key={exam.exam_id} className="border-t first:border-t-0" style={{ borderColor: extendedColor.border.default }}>
+                <Link
+                  href={`/questions/${exam.exam_id}`}
+                  className="-mx-2 flex flex-col gap-2 rounded-lg px-2 py-3 transition-colors hover:bg-[var(--hover)] sm:flex-row sm:items-center sm:justify-between"
+                  style={{ "--hover": extendedColor.surface.subtle } as React.CSSProperties}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-inter-bold text-sm" style={{ color: extendedColor.text.primary }}>
+                      {exam.exam_name}
+                    </p>
+                    <p className="mt-0.5 font-inter-regular text-[11px]" style={{ color: extendedColor.text.secondary }}>
+                      <span className="font-iosevka-charon-mono-bold" style={{ color: extendedColor.action.primary }}>
+                        {exam.exam_code ?? "tanpa kode"}
+                      </span>
+                      {" · "}
+                      {formatDate(exam.exam_date)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge tone={exam.question_count > 0 ? "success" : "neutral"}>{exam.question_count} soal</Badge>
+                    <Badge tone="info">total bobot {exam.total_points}</Badge>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
 }

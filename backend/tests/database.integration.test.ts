@@ -26,6 +26,8 @@ describe.skipIf(!hasTestDatabase)("database migrations and seeds (integration)",
       "0002_auth_sessions.sql",
       "0003_question_types_and_sheet_status.sql",
       "0004_exam_code_and_files.sql",
+      "0005_answer_scores_and_corrections.sql",
+      "0006_lecturer_scores.sql",
     ]);
     expect(await runMigrations(pool)).toEqual([]);
 
