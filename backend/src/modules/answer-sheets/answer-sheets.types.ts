@@ -17,6 +17,12 @@ export type AnswerSheetSummary = {
   file_uploaded_at: string | null;
   /** 0–100, or null until the sheet has been graded. */
   score: number | null;
+  /**
+   * 0–100 per question type the exam has questions of, with the same weighting as `score`
+   * (the lecturer's score of an answer wins over the pipeline's).
+   * Null while the sheet is ungraded or the pipeline left no answer scores for that type.
+   */
+  type_scores: Partial<Record<QuestionType, number | null>>;
 };
 
 export type SheetAnswer = {
@@ -24,9 +30,22 @@ export type SheetAnswer = {
   question_number: number;
   question_type: QuestionType;
   question_text: string;
+  points: number;
+  /** The answer key's correct answer, or null when the question has none yet. */
+  correct_answer: string | null;
   /** Null when the sheet has no answer for this question yet. */
   answer_id: number | null;
   student_answer_text: string | null;
+  /** Fraction of `points` the pipeline gave (0–1), or null while ungraded. */
+  score: number | null;
+  /** Semantic similarity to the answer key (0–1) from the pipeline; short answer and essay only. */
+  similarity: number | null;
+  /** The lecturer's score as a fraction of `points` (0–1); overrides `score` when set. */
+  lecturer_score: number | null;
+  lecturer_scored_at: string | null;
+  /** The pipeline's (OCR) text before the lecturer's first correction; null if never corrected. */
+  original_answer_text: string | null;
+  corrected_at: string | null;
 };
 
 export type AnswerSheetDetail = AnswerSheetSummary & {

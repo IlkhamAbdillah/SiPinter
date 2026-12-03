@@ -3,7 +3,22 @@ import type { AnswerSheetSummary, SheetAnswer, VerificationStatus } from "./answ
 
 const SUMMARY_COLUMNS = `
   s.answer_sheet_id, s.exam_id, s.student_id, st.name AS student_name, s.verification_status,
-  (s.file_path IS NOT NULL) AS has_file, s.original_filename, s.file_uploaded_at, sc.score`;
+  (s.file_path IS NOT NULL) AS has_file, s.original_filename, s.file_uploaded_at, sc.score,
+  COALESCE((
+    SELECT json_object_agg(t.question_type, t.score)
+      FROM (
+        SELECT q.question_type,
+               CASE WHEN sc.score IS NULL OR count(COALESCE(a.lecturer_score, a.score)) = 0 THEN NULL
+                    -- Unanswered questions of a graded sheet count as 0.
+                    ELSE round((sum(COALESCE(a.lecturer_score, a.score, 0) * q.points::float8)
+                                / sum(q.points::float8) * 100)::numeric, 2)::float8
+               END AS score
+          FROM questions q
+          LEFT JOIN answers a ON a.question_id = q.question_id AND a.answer_sheet_id = s.answer_sheet_id
+         WHERE q.exam_id = s.exam_id
+         GROUP BY q.question_type
+      ) t
+  ), '{}'::json) AS type_scores`;
 
 const SUMMARY_FROM = `
   FROM answer_sheets s
@@ -36,15 +51,102 @@ export async function findAnswerSheet(
 /** Every question of the sheet's exam, with the student's answer where there is one. */
 export async function listSheetAnswers(db: Queryable, sheetId: number, examId: number): Promise<SheetAnswer[]> {
   const { rows } = await db.query<SheetAnswer>(
-    `SELECT q.question_id, q.question_number, q.question_type, q.question_text,
-            a.answer_id, a.student_answer_text
+    `SELECT q.question_id, q.question_number, q.question_type, q.question_text, q.points::float8 AS points,
+            k.correct_answer, a.answer_id, a.student_answer_text, a.score, a.similarity,
+            a.lecturer_score, a.lecturer_scored_at, a.original_answer_text, a.corrected_at
        FROM questions q
+       LEFT JOIN answer_keys k ON k.question_id = q.question_id
        LEFT JOIN answers a ON a.question_id = q.question_id AND a.answer_sheet_id = $1
       WHERE q.exam_id = $2
       ORDER BY q.question_number`,
     [sheetId, examId],
   );
   return rows;
+}
+
+/** Locks the sheet row so a correction cannot race an upload, a verification or another correction. */
+export async function lockAnswerSheet(
+  db: Queryable,
+  sheetId: number,
+): Promise<{ verification_status: VerificationStatus } | undefined> {
+  const { rows } = await db.query<{ verification_status: VerificationStatus }>(
+    "SELECT verification_status FROM answer_sheets WHERE answer_sheet_id = $1 FOR UPDATE",
+    [sheetId],
+  );
+  return rows[0];
+}
+
+export async function findAnswerText(
+  db: Queryable,
+  sheetId: number,
+  questionId: number,
+): Promise<{ student_answer_text: string | null } | undefined> {
+  const { rows } = await db.query<{ student_answer_text: string | null }>(
+    "SELECT student_answer_text FROM answers WHERE answer_sheet_id = $1 AND question_id = $2",
+    [sheetId, questionId],
+  );
+  return rows[0];
+}
+
+/**
+ * Stores the lecturer's text for one answer (creating the row if OCR found none), keeps the
+ * pipeline's text from before the first correction, and drops the scores computed from the old text.
+ */
+export async function correctAnswer(db: Queryable, sheetId: number, questionId: number, text: string | null) {
+  await db.query(
+    `INSERT INTO answers (answer_sheet_id, question_id, student_answer_text, corrected_at)
+     VALUES ($1, $2, $3, now())
+     ON CONFLICT (answer_sheet_id, question_id) DO UPDATE
+        SET original_answer_text = CASE WHEN answers.corrected_at IS NULL
+                                        THEN answers.student_answer_text
+                                        ELSE answers.original_answer_text END,
+            student_answer_text = EXCLUDED.student_answer_text,
+            score = NULL,
+            similarity = NULL,
+            lecturer_score = NULL,
+            lecturer_scored_at = NULL,
+            corrected_at = now()`,
+    [sheetId, questionId, text],
+  );
+  await db.query("DELETE FROM scores WHERE answer_sheet_id = $1", [sheetId]);
+}
+
+/** The lecturer's score for one answer (fraction of the question's points), or null to fall back to the pipeline's. */
+export async function setLecturerScore(db: Queryable, sheetId: number, questionId: number, score: number | null) {
+  await db.query(
+    `INSERT INTO answers (answer_sheet_id, question_id, lecturer_score, lecturer_scored_at)
+     VALUES ($1, $2, $3, CASE WHEN $3::float8 IS NULL THEN NULL ELSE now() END)
+     ON CONFLICT (answer_sheet_id, question_id) DO UPDATE
+        SET lecturer_score = EXCLUDED.lecturer_score,
+            lecturer_scored_at = EXCLUDED.lecturer_scored_at`,
+    [sheetId, questionId, score],
+  );
+}
+
+/**
+ * Recomputes the sheet's final score from its answers (the lecturer's score wins over the pipeline's).
+ * Unanswered questions count as 0; while an answered question has no score at all, the sheet has none.
+ */
+export async function recomputeSheetScore(db: Queryable, sheetId: number, examId: number): Promise<void> {
+  const { rows } = await db.query<{ complete: boolean | null; score: number | null }>(
+    `SELECT bool_and(COALESCE(a.lecturer_score, a.score) IS NOT NULL OR a.student_answer_text IS NULL) AS complete,
+            round((sum(COALESCE(a.lecturer_score, a.score, 0) * q.points::float8)
+                   / sum(q.points::float8) * 100)::numeric, 2)::float8 AS score
+       FROM questions q
+       LEFT JOIN answers a ON a.question_id = q.question_id AND a.answer_sheet_id = $1
+      WHERE q.exam_id = $2`,
+    [sheetId, examId],
+  );
+  const { complete, score } = rows[0]!;
+  if (complete && score !== null) {
+    await db.query(
+      `INSERT INTO scores (answer_sheet_id, score) VALUES ($1, $2)
+       ON CONFLICT (answer_sheet_id) DO UPDATE SET score = EXCLUDED.score`,
+      [sheetId, score],
+    );
+  } else {
+    await db.query("DELETE FROM scores WHERE answer_sheet_id = $1", [sheetId]);
+  }
 }
 
 export async function insertAnswerSheet(db: Queryable, examId: number, studentId: string): Promise<number> {

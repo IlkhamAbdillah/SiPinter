@@ -6,15 +6,21 @@ import { usePathname } from "next/navigation";
 import { LogoutButton } from "@/features/auth/components/logout-button";
 import { roleLabels, type CurrentUser } from "@/features/auth/types";
 import { extendedColor } from "@/utils/extendedColor";
+import Image from "next/image";
 
-const links = [
+type NavIconName = "dashboard" | "upload" | "settings";
+
+const links: {
+  href: string;
+  label: string;
+  icon: NavIconName;
+  adminOnly?: boolean;
+}[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/exams", label: "Ujian", icon: "upload" },
-  { href: "/questions", label: "Penilaian", icon: "grade" },
-  { href: "/results", label: "Rekapitulasi", icon: "summary" },
-] as const;
-
-type NavIconName = (typeof links)[number]["icon"];
+  { href: "/exams", label: "Upload", icon: "upload" },
+  // Developer settings (AI provider, connectivity). The API also refuses non-admins.
+  { href: "/settings", label: "Pengaturan", icon: "settings", adminOnly: true },
+];
 
 function NavIcon({ name }: { name: NavIconName }) {
   const common = {
@@ -26,11 +32,32 @@ function NavIcon({ name }: { name: NavIconName }) {
   };
 
   return (
-    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" {...common}>
-      {name === "dashboard" && <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>}
-      {name === "upload" && <><path d="M12 16V4m0 0L8 8m4-4 4 4" /><path d="M5 14v5h14v-5" /></>}
-      {name === "grade" && <><path d="M5 19V5m0 14h15" /><path d="m8 15 3-4 3 2 5-7" /></>}
-      {name === "summary" && <><rect x="5" y="4" width="14" height="16" rx="1.5" /><path d="M8 8h8M8 12h8M8 16h4" /></>}
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0"
+      viewBox="0 0 24 24"
+      {...common}
+    >
+      {name === "dashboard" && (
+        <>
+          <rect x="4" y="4" width="6" height="6" rx="1" />
+          <rect x="14" y="4" width="6" height="6" rx="1" />
+          <rect x="4" y="14" width="6" height="6" rx="1" />
+          <rect x="14" y="14" width="6" height="6" rx="1" />
+        </>
+      )}
+      {name === "upload" && (
+        <>
+          <path d="M12 16V4m0 0L8 8m4-4 4 4" />
+          <path d="M5 14v5h14v-5" />
+        </>
+      )}
+      {name === "settings" && (
+        <>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+        </>
+      )}
     </svg>
   );
 }
@@ -43,56 +70,94 @@ export function Sidebar({ user }: { user: CurrentUser }) {
       className="flex flex-col px-3 py-4 md:sticky md:top-0 md:h-screen md:px-3.5 md:py-5"
       style={{ backgroundColor: extendedColor.brand.deep }}
     >
-      <Link href="/dashboard" className="flex items-center gap-2.5 px-2 font-inter-bold text-lg">
+      <Link
+        href="/dashboard"
+        className="flex items-center gap-2.5 px-2 font-inter-bold text-lg"
+      >
         <span
           className="grid size-7 place-items-center rounded-lg font-inter-extra-bold text-xs"
-          style={{ backgroundColor: extendedColor.auth.ivory, color: extendedColor.brand.deep }}
+          style={{
+            backgroundColor: extendedColor.auth.ivory,
+            color: extendedColor.brand.deep,
+          }}
         >
-          SP
+          <Image
+            src="/images/logoblack.svg"
+            alt="Logo SiPinter"
+            width={20}
+            height={20}
+            className="h-5 w-5"
+          />
         </span>
-        <span style={{ color: extendedColor.auth.ivory }}>SiPinter</span>
+        <span
+          className="font-iosevka-charon-mono-bold"
+          style={{ color: extendedColor.auth.ivory }}
+        >
+          SiPinter
+        </span>
       </Link>
 
-      <nav aria-label="Menu utama" className="mt-6 flex gap-1 overflow-x-auto md:flex-col">
-        {links.map(({ href, label, icon }) => {
-          const active = pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
-          return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 font-inter-regular text-xs transition-colors hover:bg-white/10"
-              style={{
-                backgroundColor: active
-                  ? `color-mix(in srgb, ${extendedColor.auth.ivory} 12%, transparent)`
-                  : "transparent",
-                color: active ? extendedColor.auth.ivory : extendedColor.status["info-surface"],
-              }}
-            >
-              <NavIcon name={icon} />
-              {label}
-            </Link>
-          );
-        })}
+      <nav
+        aria-label="Menu utama"
+        className="mt-6 flex gap-1 overflow-x-auto md:flex-col"
+      >
+        {links
+          .filter((link) => !link.adminOnly || user.role === "admin")
+          .map(({ href, label, icon }) => {
+            const active =
+              pathname === href ||
+              (href !== "/dashboard" && pathname.startsWith(href));
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 font-inter-regular text-xs transition-colors hover:bg-[var(--button-hover)] hover:cursor-pointer"
+                style={{
+                  backgroundColor: active
+                    ? `color-mix(in srgb, ${extendedColor.auth.ivory} 12%, transparent)`
+                    : undefined,
+                  color: active
+                    ? extendedColor.auth.ivory
+                    : extendedColor.status["info-surface"],
+                  "--button-hover": `color-mix(in srgb, ${extendedColor.auth.ivory} 8%, transparent)`,
+                } as React.CSSProperties}
+              >
+                <NavIcon name={icon} />
+                {label}
+              </Link>
+            );
+          })}
       </nav>
 
       <div
-        className="mt-5 flex min-w-0 items-center justify-between gap-2 border-t pt-4 md:mt-auto md:items-end"
-        style={{ borderColor: `color-mix(in srgb, ${extendedColor.auth.ivory} 22%, transparent)` }}
+        className="mt-5 flex flex-col min-w-0 items-center gap-2 border-t pt-4 md:mt-auto md:items-start"
+        style={{
+          borderColor: `color-mix(in srgb, ${extendedColor.auth.ivory} 22%, transparent)`,
+        }}
       >
         <div className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden="true"
             className="grid size-8 shrink-0 place-items-center rounded-full font-inter-bold text-xs"
-            style={{ backgroundColor: extendedColor.auth.ivory, color: extendedColor.action.primary }}
+            style={{
+              backgroundColor: extendedColor.auth.ivory,
+              color: extendedColor.action.primary,
+            }}
           >
             {user.name.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0">
-            <p className="truncate font-inter-bold text-[11px]" style={{ color: extendedColor.auth.ivory }}>
+            <p
+              className="truncate font-inter-bold text-sm"
+              style={{ color: extendedColor.auth.ivory }}
+            >
               {user.name}
             </p>
-            <p className="truncate font-inter-regular text-[10px]" style={{ color: extendedColor.status["info-surface"] }}>
+            <p
+              className="truncate font-inter-regular text-[10px]"
+              style={{ color: extendedColor.status["info-surface"] }}
+            >
               {roleLabels[user.role]}
             </p>
           </div>

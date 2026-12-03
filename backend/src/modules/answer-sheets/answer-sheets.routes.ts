@@ -8,17 +8,24 @@ import { validate } from "../../middlewares/validate.js";
 import { FILE_URL_TTL_SECONDS, getAccessibleExam } from "../exams/exams.service.js";
 import { deleteAnswerSheet, findSheetFile, listAnswerSheets } from "./answer-sheets.repository.js";
 import {
+  type CorrectAnswerInput,
+  correctAnswerSchema,
   type CreateAnswerSheetInput,
+  type LecturerScoreInput,
+  lecturerScoreSchema,
   createAnswerSheetSchema,
   examSheetsParamsSchema,
+  sheetAnswerParamsSchema,
   sheetParamsSchema,
   type UpdateAnswerSheetInput,
   updateAnswerSheetSchema,
   uploadFieldsSchema,
 } from "./answer-sheets.schema.js";
 import {
+  correctSheetAnswer,
   createAnswerSheet,
   getAccessibleAnswerSheet,
+  scoreSheetAnswer,
   getAnswerSheetDetail,
   setVerificationStatus,
 } from "./answer-sheets.service.js";
@@ -106,6 +113,28 @@ export function answerSheetsRoutes(db: Database, sessionCookie: string, { storag
       const { sheetId } = res.locals.validated!.params as { sheetId: number };
       const { verification_status } = res.locals.validated!.body as UpdateAnswerSheetInput;
       res.json({ data: await setVerificationStatus(db, sheetId, verification_status, res.locals.user!) });
+    },
+  );
+
+  // The lecturer's correction of one answer's OCR text. Clears that answer's score and the sheet's score.
+  router.put(
+    "/:sheetId/answers/:questionId",
+    validate({ params: sheetAnswerParamsSchema, body: correctAnswerSchema }),
+    async (_req, res) => {
+      const { sheetId, questionId } = res.locals.validated!.params as { sheetId: number; questionId: number };
+      const { student_answer_text } = res.locals.validated!.body as CorrectAnswerInput;
+      res.json({ data: await correctSheetAnswer(db, sheetId, questionId, student_answer_text, res.locals.user!) });
+    },
+  );
+
+  // The lecturer's score for one answer (`points`, or null for the pipeline's); recomputes the sheet's score.
+  router.put(
+    "/:sheetId/answers/:questionId/score",
+    validate({ params: sheetAnswerParamsSchema, body: lecturerScoreSchema }),
+    async (_req, res) => {
+      const { sheetId, questionId } = res.locals.validated!.params as { sheetId: number; questionId: number };
+      const { points } = res.locals.validated!.body as LecturerScoreInput;
+      res.json({ data: await scoreSheetAnswer(db, sheetId, questionId, points, res.locals.user!) });
     },
   );
 

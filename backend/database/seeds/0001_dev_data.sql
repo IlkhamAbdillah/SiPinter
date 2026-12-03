@@ -18,6 +18,7 @@
 -- =========================================================
 
 TRUNCATE TABLE
+    ai_provider_settings,
     sessions,
     scores,
     answers,
@@ -164,59 +165,62 @@ VALUES
 
 -- =========================================================
 -- 7. ANSWERS
--- Each answer_sheet receives 5 answers.
+-- Each answer_sheet receives 5 answers. score is the fraction
+-- of the question's points; every question weighs 1 point, so
+-- the scores of a sheet average to its final score below.
+-- similarity is the pipeline's semantic similarity to the key.
 -- =========================================================
 
 INSERT INTO answers
-(answer_sheet_id, question_id, student_answer_text)
+(answer_sheet_id, question_id, student_answer_text, score, similarity)
 VALUES
 -- Sheet 1: Student 240001, Database
-(1, 1, 'Primary key adalah identitas unik, sedangkan foreign key menghubungkan tabel.'),
-(1, 2, 'Normalisasi mengurangi duplikasi dan menjaga konsistensi data.'),
-(1, 3, 'JOIN menggabungkan data berdasarkan kolom yang berhubungan.'),
-(1, 4, 'DELETE menghapus baris, TRUNCATE mengosongkan tabel, DROP menghapus tabel.'),
-(1, 5, 'Satu data dapat berhubungan dengan banyak data lain.'),
+(1, 1, 'Primary key adalah identitas unik, sedangkan foreign key menghubungkan tabel.', 0.95, 0.93),
+(1, 2, 'Normalisasi mengurangi duplikasi dan menjaga konsistensi data.', 0.9, 0.89),
+(1, 3, 'JOIN menggabungkan data berdasarkan kolom yang berhubungan.', 0.85, 0.84),
+(1, 4, 'DELETE menghapus baris, TRUNCATE mengosongkan tabel, DROP menghapus tabel.', 1.0, 0.98),
+(1, 5, 'Satu data dapat berhubungan dengan banyak data lain.', 0.725, 0.72),
 
 -- Sheet 2: Student 240002, Database
-(2, 1, 'Primary key unik, foreign key adalah referensi ke tabel lain.'),
-(2, 2, 'Normalisasi adalah proses mengatur tabel agar tidak redundan.'),
-(2, 3, 'JOIN mengambil data dari beberapa tabel.'),
-(2, 4, 'DELETE menghapus data, TRUNCATE mengosongkan tabel, DROP menghapus tabel.'),
-(2, 5, 'Satu record berhubungan dengan banyak record.'),
+(2, 1, 'Primary key unik, foreign key adalah referensi ke tabel lain.', 0.9, 0.89),
+(2, 2, 'Normalisasi adalah proses mengatur tabel agar tidak redundan.', 0.85, 0.84),
+(2, 3, 'JOIN mengambil data dari beberapa tabel.', 0.75, 0.74),
+(2, 4, 'DELETE menghapus data, TRUNCATE mengosongkan tabel, DROP menghapus tabel.', 0.95, 0.93),
+(2, 5, 'Satu record berhubungan dengan banyak record.', 0.65, 0.65),
 
 -- Sheet 3: Student 240003, Database
-(3, 1, 'Primary key untuk identitas, foreign key untuk hubungan tabel.'),
-(3, 2, 'Normalisasi membuat database lebih terstruktur.'),
-(3, 3, 'JOIN digunakan untuk menggabungkan tabel.'),
-(3, 4, 'Perintah tersebut digunakan untuk menghapus data atau struktur.'),
-(3, 5, 'Satu entitas bisa memiliki banyak entitas terkait.'),
+(3, 1, 'Primary key untuk identitas, foreign key untuk hubungan tabel.', 0.8, 0.79),
+(3, 2, 'Normalisasi membuat database lebih terstruktur.', 0.7, 0.69),
+(3, 3, 'JOIN digunakan untuk menggabungkan tabel.', 0.75, 0.74),
+(3, 4, 'Perintah tersebut digunakan untuk menghapus data atau struktur.', 0.6, 0.6),
+(3, 5, 'Satu entitas bisa memiliki banyak entitas terkait.', 0.65, 0.65),
 
 -- Sheet 4: Student 240001, Algorithms
-(4, 6, 'Array menyimpan elemen berurutan, linked list menghubungkan node.'),
-(4, 7, 'Kompleksitas waktu mengukur pertumbuhan waktu berdasarkan ukuran input.'),
-(4, 8, 'Binary search membagi pencarian menjadi dua pada data terurut.'),
-(4, 9, 'Stack adalah LIFO dan queue adalah FIFO.'),
-(4, 10, 'Rekursi adalah fungsi yang memanggil dirinya sendiri.'),
+(4, 6, 'Array menyimpan elemen berurutan, linked list menghubungkan node.', 0.9, 0.89),
+(4, 7, 'Kompleksitas waktu mengukur pertumbuhan waktu berdasarkan ukuran input.', 0.95, 0.93),
+(4, 8, 'Binary search membagi pencarian menjadi dua pada data terurut.', 1.0, 0.98),
+(4, 9, 'Stack adalah LIFO dan queue adalah FIFO.', 1.0, 0.98),
+(4, 10, 'Rekursi adalah fungsi yang memanggil dirinya sendiri.', 0.7, 0.69),
 
 -- Sheet 5: Student 240004, Algorithms
-(5, 6, 'Array menggunakan indeks, linked list menggunakan hubungan antar-node.'),
-(5, 7, 'Kompleksitas waktu menunjukkan efisiensi waktu algoritma.'),
-(5, 8, 'Binary search memeriksa elemen tengah dan mempersempit pencarian.'),
-(5, 9, 'Stack mengambil data terakhir lebih dahulu, queue mengambil data pertama lebih dahulu.'),
-(5, 10, 'Rekursi membutuhkan kondisi dasar agar berhenti.'),
+(5, 6, 'Array menggunakan indeks, linked list menggunakan hubungan antar-node.', 0.85, 0.84),
+(5, 7, 'Kompleksitas waktu menunjukkan efisiensi waktu algoritma.', 0.8, 0.79),
+(5, 8, 'Binary search memeriksa elemen tengah dan mempersempit pencarian.', 0.95, 0.93),
+(5, 9, 'Stack mengambil data terakhir lebih dahulu, queue mengambil data pertama lebih dahulu.', 0.9, 0.89),
+(5, 10, 'Rekursi membutuhkan kondisi dasar agar berhenti.', 0.825, 0.81),
 
 -- Sheet 6: Student 240005, Software Engineering
-(6, 11, 'Requirement menjelaskan kebutuhan sistem yang dikembangkan.'),
-(6, 12, 'Functional adalah fitur, non-functional adalah kualitas sistem.'),
-(6, 13, 'UML membantu menggambarkan rancangan sistem.'),
-(6, 14, 'Waterfall dimulai dari analisis, desain, implementasi, pengujian, dan pemeliharaan.'),
-(6, 15, 'Testing menemukan bug dan memeriksa kesesuaian sistem.') ;
+(6, 11, 'Requirement menjelaskan kebutuhan sistem yang dikembangkan.', 0.85, 0.84),
+(6, 12, 'Functional adalah fitur, non-functional adalah kualitas sistem.', 0.8, 0.79),
+(6, 13, 'UML membantu menggambarkan rancangan sistem.', 0.7, 0.69),
+(6, 14, 'Waterfall dimulai dari analisis, desain, implementasi, pengujian, dan pemeliharaan.', 0.95, 0.93),
+(6, 15, 'Testing menemukan bug dan memeriksa kesesuaian sistem.', 0.6, 0.6) ;
 
 
 -- =========================================================
 -- 8. SCORES
 -- One score per answer sheet.
--- These are illustrative test scores, not auto-calculated.
+-- Matches the weighted average of each sheet's answer scores.
 -- =========================================================
 
 INSERT INTO scores (answer_sheet_id, score)

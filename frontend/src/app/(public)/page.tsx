@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import { AtSign, Mail, Globe } from "lucide-react";
 
 import { Button } from "@/components/layout/Button";
 import { extendedColor } from "@/utils/extendedColor";
@@ -7,29 +7,8 @@ import { extendedColor } from "@/utils/extendedColor";
 export default function HomePage() {
   return (
     <main
-      className="min-h-[calc(100vh-65px)] px-5 py-8 sm:px-8 sm:py-12"
-      style={{ backgroundColor: extendedColor.background.canvas }}
+      className="relative z-10 min-h-[calc(100vh-65px)] px-5 py-8 sm:px-8 sm:py-12"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-y-0 left-0 z-0 hidden w-[45vw] overflow-hidden lg:block"
-      >
-        <Image
-          src="/images/back-wave.webp"
-          alt=""
-          fill
-          priority
-          className="object-contain object-left-bottom"
-        />
-        <Image
-          src="/images/front-wave.webp"
-          alt=""
-          fill
-          priority
-          className="object-contain object-left-bottom"
-        />
-      </div>
-
       <section
         className="relative z-10 mx-auto grid min-h-[620px] overflow-hidden lg:grid-cols-2"
         style={{ borderColor: extendedColor.border.default }}
@@ -45,13 +24,13 @@ export default function HomePage() {
             >
               SiPinter
             </h1>
-            <p
-              className="mt-5 font-inter-regular text-center leading-7"
-              style={{ color: extendedColor.auth.ivory }}
-            >
-              Kelola ujian, lembar jawaban, dan hasil penilaian mahasiswa dari
-              satu ruang kerja.
-            </p>
+            <Image
+              src="/images/logo.svg"
+              alt="Logo SiPinter"
+              width={180}
+              height={180}
+              className="mx-auto mt-10 mb-5"
+            />
 
             <div className="mt-8 flex flex-col items-center gap-4">
               <form action="/login" method="get">
@@ -67,40 +46,31 @@ export default function HomePage() {
                 Cara mendapatkan akun
               </Link> */}
             </div>
-
-            <div
-              className="flex justify-center mt-10 grid grid-cols-2 gap-3 border-t pt-6"
-              style={{
-                borderColor: `color-mix(in srgb, ${extendedColor.auth.ivory} 35%, transparent)`,
-              }}
+            <p
+              className="mt-5 font-inter-regular text-center leading-7"
+              style={{ color: extendedColor.auth.ivory }}
             >
-              <div>
-                <p
-                  className="font-inter-extra-bold text-2xl"
-                  style={{ color: extendedColor.auth.ivory }}
-                >
-                  12
-                </p>
-                <p
-                  className="mt-1 font-inter-regular text-xs"
-                  style={{ color: extendedColor.auth.ivory }}
-                >
-                  Ujian aktif
-                </p>
+              Permudah pengelolaan ujian dengan alur terpadu untuk soal, lembar
+              jawaban, koreksi, dan rekapitulasi nilai.
+            </p>
+            <div className="mt-10 flex items-center justify-center gap-3">
+              <div
+                className="flex size-12 items-center justify-center rounded-full"
+                style={{ backgroundColor: extendedColor.surface.accent }}
+              >
+                <AtSign style={{ color: extendedColor.surface.default }} />
               </div>
-              <div>
-                <p
-                  className="font-inter-extra-bold text-2xl"
-                  style={{ color: extendedColor.auth.ivory }}
-                >
-                  86%
-                </p>
-                <p
-                  className="mt-1 font-inter-regular text-xs"
-                  style={{ color: extendedColor.auth.ivory }}
-                >
-                  Lembar diperiksa
-                </p>
+              <div
+                className="flex size-12 items-center justify-center rounded-full"
+                style={{ backgroundColor: extendedColor.surface.accent }}
+              >
+                <Mail style={{ color: extendedColor.surface.default }} />
+              </div>
+              <div
+                className="flex size-12 items-center justify-center rounded-full"
+                style={{ backgroundColor: extendedColor.surface.accent }}
+              >
+                <Globe style={{ color: extendedColor.surface.default }} />
               </div>
             </div>
           </div>
