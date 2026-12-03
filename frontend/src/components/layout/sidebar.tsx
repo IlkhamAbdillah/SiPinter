@@ -11,7 +11,7 @@ import Image from "next/image";
 const links = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { href: "/exams", label: "Ujian", icon: "upload" },
-  { href: "/questions", label: "Penilaian", icon: "grade" },
+  // { href: "/questions", label: "Penilaian", icon: "grade" },
   { href: "/results", label: "Rekapitulasi", icon: "summary" },
 ] as const;
 
@@ -47,12 +47,12 @@ function NavIcon({ name }: { name: NavIconName }) {
           <path d="M5 14v5h14v-5" />
         </>
       )}
-      {name === "grade" && (
+      {/* {name === "grade" && (
         <>
           <path d="M5 19V5m0 14h15" />
           <path d="m8 15 3-4 3 2 5-7" />
         </>
-      )}
+      )} */}
       {name === "summary" && (
         <>
           <rect x="5" y="4" width="14" height="16" rx="1.5" />
@@ -129,7 +129,7 @@ export function Sidebar({ user }: { user: CurrentUser }) {
       </nav>
 
       <div
-        className="mt-5 flex min-w-0 items-center justify-between gap-2 border-t pt-4 md:mt-auto md:items-end"
+        className="mt-5 flex flex-col min-w-0 items-center gap-2 border-t pt-4 md:mt-auto md:items-start"
         style={{
           borderColor: `color-mix(in srgb, ${extendedColor.auth.ivory} 22%, transparent)`,
         }}
@@ -147,7 +147,7 @@ export function Sidebar({ user }: { user: CurrentUser }) {
           </span>
           <div className="min-w-0">
             <p
-              className="truncate font-inter-bold text-[11px]"
+              className="truncate font-inter-bold text-sm"
               style={{ color: extendedColor.auth.ivory }}
             >
               {user.name}
