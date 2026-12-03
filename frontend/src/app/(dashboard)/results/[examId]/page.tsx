@@ -10,10 +10,12 @@ import {
   questionTypeColumnLabels,
 } from "@/features/exams/types/exam";
 import { ResultsActions } from "@/features/results/components/results-actions";
+import { formatPoints, roundPoints, toPoints } from "@/features/exams/score";
 import { serverGet } from "@/lib/server-api";
 import { extendedColor } from "@/utils/extendedColor";
 import { Button } from "@/components/layout/Button";
 
+/** Pass mark as a share of the total points (65 of 100). */
 const PASSING_SCORE = 65;
 const cellClass = "whitespace-nowrap px-3 py-2.5 text-left";
 
@@ -35,6 +37,20 @@ export default async function ExamResultsPage({
   const types = QUESTION_TYPES.filter((type) =>
     questions.some((question) => question.question_type === type),
   );
+  // Scores are shown in points out of the total points (bobot), overall and per question type.
+  const totalPoints = questions.reduce(
+    (sum, question) => sum + question.points,
+    0,
+  );
+  const typePoints = Object.fromEntries(
+    types.map((type) => [
+      type,
+      questions
+        .filter((question) => question.question_type === type)
+        .reduce((sum, question) => sum + question.points, 0),
+    ]),
+  ) as Record<(typeof types)[number], number>;
+  const passMark = roundPoints((PASSING_SCORE / 100) * totalPoints);
 
   // Final results only: a score counts once the lecturer has verified it.
   const final = sheets.filter(
@@ -51,15 +67,20 @@ export default async function ExamResultsPage({
   const exportColumns = [
     "NIM",
     "Nama",
-    ...types.map((type) => questionTypeColumnLabels[type]),
-    "Total",
+    ...types.map(
+      (type) =>
+        `${questionTypeColumnLabels[type]} (dari ${roundPoints(typePoints[type])})`,
+    ),
+    `Total (dari ${roundPoints(totalPoints)})`,
     "Status",
   ];
   const exportRows = sheets.map((sheet) => [
     sheet.student_id,
     sheet.student_name,
-    ...types.map((type) => roundScore(sheet.type_scores[type] ?? null)),
-    roundScore(sheet.score),
+    ...types.map((type) =>
+      toPoints(sheet.type_scores[type] ?? null, typePoints[type]),
+    ),
+    toPoints(sheet.score, totalPoints),
     resultStatus(sheet),
   ]);
 
@@ -90,11 +111,20 @@ export default async function ExamResultsPage({
         aria-label="Ringkasan nilai"
         className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       >
-        <SummaryCard label="Rata-rata" value={formatScore(average)} />
-        <SummaryCard label="Tertinggi" value={formatScore(highest)} />
-        <SummaryCard label="Terendah" value={formatScore(lowest)} />
         <SummaryCard
-          label={`Lulus (nilai ≥ ${PASSING_SCORE})`}
+          label="Rata-rata"
+          value={formatPoints(average, totalPoints)}
+        />
+        <SummaryCard
+          label="Tertinggi"
+          value={formatPoints(highest, totalPoints)}
+        />
+        <SummaryCard
+          label="Terendah"
+          value={formatPoints(lowest, totalPoints)}
+        />
+        <SummaryCard
+          label={`Lulus (nilai ≥ ${passMark}/${roundPoints(totalPoints)})`}
           value={`${passed}/${final.length}`}
         />
       </section>
@@ -162,11 +192,14 @@ export default async function ExamResultsPage({
                     </td>
                     {types.map((type) => (
                       <td key={type} className={`${cellClass} text-right`}>
-                        {formatScore(sheet.type_scores[type] ?? null)}
+                        {formatPoints(
+                          sheet.type_scores[type] ?? null,
+                          typePoints[type],
+                        )}
                       </td>
                     ))}
                     <td className={`${cellClass} text-right font-inter-bold`}>
-                      {formatScore(sheet.score)}
+                      {formatPoints(sheet.score, totalPoints)}
                     </td>
                     <td className={cellClass}>
                       <ResultBadge sheet={sheet} />
@@ -218,14 +251,6 @@ function SummaryCard({ label, value }: { label: string; value: string }) {
       </p>
     </Card>
   );
-}
-
-function roundScore(score: number | null): number | null {
-  return score === null ? null : Number(score.toFixed(2));
-}
-
-function formatScore(score: number | null): string {
-  return score === null ? "—" : `${roundScore(score)}/100`;
 }
 
 function resultStatus(sheet: AnswerSheet): string {

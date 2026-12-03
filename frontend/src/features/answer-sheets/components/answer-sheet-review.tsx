@@ -131,7 +131,7 @@ export function AnswerSheetReview({
           <Badge tone={sheet.score === null ? "neutral" : "info"}>
             {sheet.score === null
               ? "Belum dinilai"
-              : `Nilai ${formatScore(sheet.score)}/100`}
+              : `Nilai ${formatScore((sheet.score / 100) * totalPoints)}/${formatScore(totalPoints)}`}
           </Badge>
           <Badge tone={verified ? "success" : "warning"}>
             {verified ? "Terverifikasi" : "Menunggu verifikasi"}

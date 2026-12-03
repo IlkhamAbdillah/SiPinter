@@ -10,12 +10,14 @@ export function GradingSection({
   examId,
   sheets,
   hasQuestions,
+  totalPoints,
   grading,
   isAdmin,
 }: {
   examId: number;
   sheets: AnswerSheet[];
   hasQuestions: boolean;
+  totalPoints: number;
   grading: GradingOverview | null;
   isAdmin: boolean;
 }) {
@@ -45,6 +47,7 @@ export function GradingSection({
       <AnswerSheetList
         sheets={sheets}
         hasQuestions={hasQuestions}
+        totalPoints={totalPoints}
         selection={canGrade ? { selected, onChange: setSelected } : undefined}
       />
     </>

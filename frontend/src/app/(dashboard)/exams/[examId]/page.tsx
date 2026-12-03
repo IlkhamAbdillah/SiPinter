@@ -127,6 +127,7 @@ export default async function ExamDetailPage({
         examId={exam.exam_id}
         sheets={sheets}
         hasQuestions={exam.question_count > 0}
+        totalPoints={exam.total_points}
         grading={grading}
         isAdmin={user?.role === "admin"}
       />

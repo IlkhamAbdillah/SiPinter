@@ -8,21 +8,38 @@ import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
 import { errorMessage, gradingErrorMessage } from "../messages";
+import { formatPoints } from "../score";
 import type { AnswerSheet } from "../types/exam";
 import { Alert, Badge, Card, CardHeading, formatDateTime } from "./ui";
 
-function status(sheet: AnswerSheet, hasQuestions: boolean) {
+function status(
+  sheet: AnswerSheet,
+  hasQuestions: boolean,
+  totalPoints: number,
+) {
   if (sheet.verification_status === "verified")
-    return <Badge tone="success">Terverifikasi · {sheet.score}</Badge>;
-  if (sheet.grading_status === "queued") return <Badge tone="warning">Dalam antrean AI</Badge>;
-  if (sheet.grading_status === "processing") return <Badge tone="warning">Sedang dinilai AI…</Badge>;
+    return (
+      <Badge tone="success">
+        Terverifikasi · {formatPoints(sheet.score, totalPoints)}
+      </Badge>
+    );
+  if (sheet.grading_status === "queued")
+    return <Badge tone="warning">Dalam antrean AI</Badge>;
+  if (sheet.grading_status === "processing")
+    return <Badge tone="warning">Sedang dinilai AI…</Badge>;
   if (sheet.score !== null)
-    return <Badge tone="info">Dinilai · {sheet.score}</Badge>;
+    return (
+      <Badge tone="info">
+        Dinilai · {formatPoints(sheet.score, totalPoints)}
+      </Badge>
+    );
   if (!sheet.has_file) return <Badge tone="neutral">Belum ada file</Badge>;
   if (sheet.grading_status === "failed")
     return (
       <span title={gradingErrorMessage(sheet.grading_error)}>
-        <Badge tone="error">Gagal · {gradingErrorMessage(sheet.grading_error)}</Badge>
+        <Badge tone="error">
+          Gagal · {gradingErrorMessage(sheet.grading_error)}
+        </Badge>
       </span>
     );
   if (sheet.grading_status === "graded")
@@ -46,10 +63,13 @@ export function canPickForGrading(sheet: AnswerSheet): boolean {
 export function AnswerSheetList({
   sheets,
   hasQuestions,
+  totalPoints,
   selection,
 }: {
   sheets: AnswerSheet[];
   hasQuestions: boolean;
+  /** The exam's total points: scores show as points out of it. */
+  totalPoints: number;
   /** Checkboxes to pick sheets for AI grading; left out when grading is not possible. */
   selection?: { selected: Set<number>; onChange: (next: Set<number>) => void };
 }) {
@@ -78,8 +98,11 @@ export function AnswerSheetList({
   }
 
   const cell = "px-3 py-2 text-left";
-  const pickable = sheets.filter(canPickForGrading).map((sheet) => sheet.answer_sheet_id);
-  const allPicked = pickable.length > 0 && pickable.every((id) => selection?.selected.has(id));
+  const pickable = sheets
+    .filter(canPickForGrading)
+    .map((sheet) => sheet.answer_sheet_id);
+  const allPicked =
+    pickable.length > 0 && pickable.every((id) => selection?.selected.has(id));
   function toggle(id: number) {
     if (!selection) return;
     const next = new Set(selection.selected);
@@ -125,7 +148,11 @@ export function AnswerSheetList({
                       aria-label="Pilih semua mahasiswa untuk dinilai AI"
                       checked={allPicked}
                       disabled={pickable.length === 0}
-                      onChange={() => selection.onChange(allPicked ? new Set() : new Set(pickable))}
+                      onChange={() =>
+                        selection.onChange(
+                          allPicked ? new Set() : new Set(pickable),
+                        )
+                      }
                       className="size-4 cursor-pointer disabled:cursor-not-allowed"
                       style={checkboxStyle}
                     />
@@ -170,11 +197,16 @@ export function AnswerSheetList({
                       ? formatDateTime(sheet.file_uploaded_at)
                       : "-"}
                   </td>
-                  <td className={cell}>{status(sheet, hasQuestions)}</td>
+                  <td className={cell}>
+                    {status(sheet, hasQuestions, totalPoints)}
+                  </td>
                   <td className={`${cell} whitespace-nowrap text-right`}>
                     <Link
                       href={`/answer-sheets/${sheet.answer_sheet_id}`}
-                      className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mr-3 h-8")}
+                      className={cn(
+                        buttonVariants({ variant: "secondary", size: "sm" }),
+                        "mr-3 h-8",
+                      )}
                       style={buttonColors.secondary}
                     >
                       Lihat detail
