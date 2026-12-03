@@ -1,0 +1,11 @@
+openai>=1.40        # client for vLLM / OpenRouter (OpenAI-compatible endpoints)
+pillow>=10.0
+pypdfium2>=4.30     # render scanned PDFs to images
+rapidfuzz>=3.6      # fast edit distance (a pure-Python fallback exists)
+pytest>=8.0
+
+# Optional, only for fetch_public (public handwriting sets from Hugging Face):
+# datasets>=2.19
+
+# Optional, only for the chandra-2 preset:
+# chandra-ocr

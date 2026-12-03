@@ -9,7 +9,7 @@ import {
 } from "../src/modules/grading/ai-client.js";
 import { InvalidModelOutputError, ocrOutputSchema, parseModelJson } from "../src/modules/grading/grading.schema.js";
 import type { AiCallLog, GradingQuestion } from "../src/modules/grading/grading.types.js";
-import { mergeOcrPages, ocrPage } from "../src/modules/grading/ocr.js";
+import { collapseLoops, mergeOcrPages, ocrPage } from "../src/modules/grading/ocr.js";
 import { gradeAnswers, gradeWithoutModel, normalizeChoice, sheetScore } from "../src/modules/grading/scoring.js";
 import { textPdf } from "./helpers/pdf.js";
 
@@ -97,6 +97,32 @@ describe("model output", () => {
     expect(merged.answers.get(3)).toBe("Data tidak\nberulang");
     expect(merged.conflicts).toEqual([{ number: 1, pages: [1, 2] }]);
     expect(merged.unknownNumbers).toEqual([9]);
+  });
+
+  it("joins a written answer that goes on over a page break, numbered or not", () => {
+    const merged = mergeOcrPages(
+      [
+        { pageNumber: 1, answers: [{ number: 1, text: "A" }, { number: 2, text: "Structured Query" }] },
+        { pageNumber: 2, answers: [{ number: 0, text: "Language\\n3. Normalisasi mengurangi" }] },
+        { pageNumber: 3, answers: [{ number: 3, text: "redundansi data." }] },
+      ],
+      questions,
+    );
+    expect(merged.answers.get(2)).toBe("Structured Query\nLanguage");
+    // A later question number inside the continuation text starts that question's answer.
+    expect(merged.answers.get(3)).toBe("Normalisasi mengurangi\nredundansi data.");
+    expect(merged.conflicts).toEqual([]);
+  });
+
+  it("drops continuation text when no written answer came before it", () => {
+    const merged = mergeOcrPages([{ pageNumber: 1, answers: [{ number: 0, text: "lanjutan" }] }], questions);
+    expect([...merged.answers.values()].every((answer) => answer === null)).toBe(true);
+    expect(merged.unknownNumbers).toEqual([]);
+  });
+
+  it("collapses text a model repeats in a loop, but not short repeats", () => {
+    expect(collapseLoops(`Basis data ${"adalah kumpulan data. ".repeat(10)}`)).toBe("Basis data adalah kumpulan data. ");
+    expect(collapseLoops("ha ha ha ha ha")).toBe("ha ha ha ha ha");
   });
 
   it("sends the page image to OCR without the answer key and retries invalid JSON once", async () => {

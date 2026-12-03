@@ -22,7 +22,7 @@ import { InvalidModelOutputError } from "./grading.schema.js";
 import type { AiCallLog, GradingQuestion } from "./grading.types.js";
 import type { ModelCallOptions } from "./model-json.js";
 import { type ProgressEntry, recordProgress } from "./grading.progress.js";
-import { mergeOcrPages, ocrPage, type OcrPage } from "./ocr.js";
+import { CONTINUATION, mergeOcrPages, ocrPage, type OcrPage } from "./ocr.js";
 import { gradeAnswers } from "./scoring.js";
 
 export type ModelFactory = (config: ActiveProviderConfig) => VisionModel;
@@ -238,6 +238,7 @@ export class GradingWorker {
       }));
       const questionIdByNumber = new Map(rows.map((row) => [row.question_number, row.question_id]));
       const numberById = new Map(rows.map((row) => [row.question_id, row.question_number]));
+      const typeByNumber = new Map(rows.map((row) => [row.question_number, row.question_type]));
 
       const pdf = await storage.getObject(job.file_path, this.options.maxPdfBytes);
       const pages = await renderPdfPages(pdf, this.options.render);
@@ -255,9 +256,17 @@ export class GradingWorker {
         progress(
           `Halaman ${page.pageNumber}/${pages.length} dibaca: ${result.answers.length} jawaban${last ? ` (${seconds(last.durationMs)})` : ""}.`,
         );
-        // Every question has an answer already: the remaining pages are (nearly) empty, skip them.
+        // Every question has an answer already: the remaining pages are (nearly) empty, skip them. Not after
+        // a page with a written answer, which may go on over the page break.
         const soFar = mergeOcrPages(ocrPages, questions).answers;
-        if (page.pageNumber < pages.length && [...soFar.values()].every((answer) => answer !== null)) {
+        const writtenOnPage = result.answers.some(
+          ({ number, text }) => number === CONTINUATION || (text !== null && typeByNumber.get(number) !== "multiple_choice"),
+        );
+        if (
+          page.pageNumber < pages.length &&
+          !writtenOnPage &&
+          [...soFar.values()].every((answer) => answer !== null)
+        ) {
           log(`all ${questions.length} question(s) answered, skipping page(s) ${page.pageNumber + 1}-${pages.length}`);
           progress(`Semua soal sudah terjawab, halaman ${page.pageNumber + 1}–${pages.length} dilewati.`);
           break;
@@ -268,6 +277,11 @@ export class GradingWorker {
 
       // The lecturer's corrected text replaces what OCR read.
       const corrected = await listCorrectedAnswers(db, sheetId);
+      // Nothing read at all is far more likely a failed reading (or the wrong file) than a blank
+      // sheet: fail instead of silently scoring 0.
+      if (corrected.length === 0 && [...merged.answers.values()].every((answer) => answer === null)) {
+        throw new GradingFailure("NO_ANSWERS_FOUND");
+      }
       const toGrade = new Map(merged.answers);
       for (const answer of corrected) {
         const number = numberById.get(answer.question_id);

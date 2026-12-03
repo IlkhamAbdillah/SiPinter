@@ -65,6 +65,7 @@ const gradingErrors: Record<string, string> = {
   PDF_INVALID: "File PDF tidak bisa dibaca.",
   PDF_TOO_MANY_PAGES: "PDF terlalu banyak halaman.",
   PDF_RENDER_FAILED: "Halaman PDF gagal diubah menjadi gambar.",
+  NO_ANSWERS_FOUND: "Tidak ada satu pun jawaban yang terbaca. Periksa apakah file-nya benar, lalu nilai ulang.",
   OBJECT_TOO_LARGE: "File PDF terlalu besar untuk diproses.",
   STORAGE_UNAVAILABLE: "File tidak bisa diambil dari penyimpanan.",
   STORAGE_NOT_CONFIGURED: "Penyimpanan file belum dikonfigurasi di server.",

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/layout/Button";
-import { errorMessage } from "@/features/exams/messages";
+import { errorMessage, gradingErrorMessage } from "@/features/exams/messages";
 import { Alert, Badge, TabButton } from "@/features/exams/components/ui";
 import {
   type AnswerSheet,
@@ -26,6 +26,9 @@ import {
 
 type ReviewTab = "sheet" | QuestionType;
 
+/** Same interval as the grading card on the exam page. */
+const POLL_MS = 4000;
+
 /** Review of one student's answer sheet: the scanned PDF beside the OCR answers, and the grading per question type. */
 export function AnswerSheetReview({
   sheet,
@@ -38,6 +41,7 @@ export function AnswerSheetReview({
   const [tab, setTab] = useState<ReviewTab>("sheet");
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [regrading, setRegrading] = useState(false);
   // Scores typed on the Isian/Uraian tab but not saved yet; "Verifikasi nilai" saves them first.
   const unsaved = useRef(new Map<number, number | null>());
 
@@ -47,6 +51,36 @@ export function AnswerSheetReview({
   const verified = sheet.verification_status === "verified";
   // Final score in points out of the exam's total points (the API stores it as 0–100).
   const totalPoints = sheet.answers.reduce((sum, answer) => sum + answer.points, 0);
+  const inQueue =
+    sheet.grading_status === "queued" || sheet.grading_status === "processing";
+
+  // While the AI works on this sheet, reload it until the result is in.
+  useEffect(() => {
+    if (!inQueue) return;
+    const timer = setInterval(() => router.refresh(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [inQueue, router]);
+
+  async function regrade() {
+    if (
+      !window.confirm(
+        "Nilai ulang lembar ini dengan AI? Skor dan alasan dari AI diganti. Teks yang sudah Anda koreksi dan nilai dosen tetap dipakai.",
+      )
+    )
+      return;
+    setError(null);
+    setRegrading(true);
+    try {
+      await apiClient.post(`/api/exams/${sheet.exam_id}/grading`, {
+        sheet_ids: [sheet.answer_sheet_id],
+      });
+      router.refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setRegrading(false);
+    }
+  }
 
   async function toggleVerification() {
     setError(null);
@@ -136,11 +170,32 @@ export function AnswerSheetReview({
           <Badge tone={verified ? "success" : "warning"}>
             {verified ? "Terverifikasi" : "Menunggu verifikasi"}
           </Badge>
-          <span className="ml-auto text-xs">
+          {inQueue && (
+            <Badge tone="warning">
+              {sheet.grading_status === "queued"
+                ? "Dalam antrean AI"
+                : "Sedang dinilai AI…"}
+            </Badge>
+          )}
+          {sheet.grading_status === "failed" && (
+            <Badge tone="error">
+              Gagal · {gradingErrorMessage(sheet.grading_error)}
+            </Badge>
+          )}
+          <span className="ml-auto flex gap-2 text-xs">
+            {!verified && sheet.has_file && (
+              <Button
+                variant="outline"
+                onClick={() => void regrade()}
+                disabled={regrading || inQueue}
+              >
+                {inQueue ? "Sedang dinilai…" : "Nilai ulang dengan AI"}
+              </Button>
+            )}
             <Button
               variant={verified ? "outline" : "primary"}
               onClick={toggleVerification}
-              disabled={verifying || (!verified && sheet.score === null)}
+              disabled={verifying || inQueue || (!verified && sheet.score === null)}
               title={
                 !verified && sheet.score === null
                   ? "Lembar jawaban harus dinilai dulu"

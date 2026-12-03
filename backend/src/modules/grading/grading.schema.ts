@@ -13,7 +13,7 @@ export const ocrOutputSchema = z.object({
   answers: z
     .array(
       z.object({
-        number: z.number().int().positive(),
+        number: z.number().int().nonnegative(),
         text: z.string().max(MAX_ANSWER_TEXT).nullable(),
       }),
     )
@@ -31,7 +31,7 @@ export const OCR_JSON_SCHEMA: JsonSchemaFormat = {
         items: {
           type: "object",
           properties: {
-            number: { type: "integer", description: "Question number" },
+            number: { type: "integer", description: "Question number; 0 for unnumbered text continuing the previous page" },
             text: {
               type: ["string", "null"],
               description: "The student's answer as written, or null when blank/unreadable",

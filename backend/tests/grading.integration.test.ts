@@ -37,6 +37,8 @@ const SHEETS: Record<string, { number: number; text: string | null }[]> = {
   ],
   "03": [{ number: 1, text: "A" }],
 };
+/** Per-page answers for a NIM; takes precedence over SHEETS (which answers the same on every page). */
+const PAGES: Record<string, { number: number; text: string | null }[][]> = {};
 
 describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
   let pool: pg.Pool;
@@ -63,7 +65,9 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
       const base = { usage: { promptTokens: 100, completionTokens: 10, cost: 0.0001 }, model: "fake/vision", durationMs: 1, finishReason: "stop" };
       if (req.images?.length) {
         const nim = currentNim;
-        return { ...base, text: JSON.stringify({ answers: SHEETS[nim] ?? [] }) };
+        const page = Number(/page (\d+) of/.exec(req.prompt)?.[1] ?? "1");
+        const answers = PAGES[nim] ? (PAGES[nim][page - 1] ?? []) : (SHEETS[nim] ?? []);
+        return { ...base, text: JSON.stringify({ answers }) };
       }
       const items = JSON.parse(req.prompt.slice(req.prompt.indexOf("["))) as { number: number }[];
       return {
@@ -328,20 +332,38 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
       replace: "true",
     });
     expect(res.status).toBe(201);
-    SHEETS["02"] = [
-      { number: 1, text: "B" },
-      { number: 2, text: "sql" },
-      { number: 3, text: "Normalisasi" },
+    // Page 1 ends with a written answer that could go on, so page 2 is read; page 3 is skipped.
+    PAGES["02"] = [
+      [
+        { number: 1, text: "B" },
+        { number: 2, text: "sql" },
+        { number: 3, text: "Normalisasi" },
+      ],
+      [],
+      [{ number: 0, text: "never read" }],
     ];
     await send("post", `/api/exams/${examId}/grading`, { sheet_ids: [(await sheetOf("02")).answer_sheet_id] });
     const before = requests.length;
     await gradeNext("02");
     const ocrCalls = requests.slice(before).filter((req) => req.images?.length).length;
-    expect(ocrCalls).toBe(1); // pages 2 and 3 never reached the model
+    expect(ocrCalls).toBe(2);
     expect((await sheetOf("02")).grading_status).toBe("graded");
     const progress = (await get(`/api/exams/${examId}/grading`)).body.data.progress as { student_id: string; message: string }[];
     expect(progress[0]).toMatchObject({ student_id: "02", tone: "success" });
     expect(progress.some((entry) => entry.message.includes("dilewati"))).toBe(true);
+  });
+
+  it("fails a sheet on which no answer at all was read instead of scoring it 0", async () => {
+    PAGES["02"] = [[], [], []];
+    const sheetId = (await sheetOf("02")).answer_sheet_id;
+    await send("post", `/api/exams/${examId}/grading`, { sheet_ids: [sheetId] });
+    await gradeNext("02");
+    expect(await sheetOf("02")).toMatchObject({ grading_status: "failed", grading_error: "NO_ANSWERS_FOUND" });
+    delete PAGES["02"];
+    // Back to graded for the tests that follow.
+    await send("post", `/api/exams/${examId}/grading`, { sheet_ids: [sheetId] });
+    await gradeNext("02");
+    expect((await sheetOf("02")).grading_status).toBe("graded");
   });
 
   it("refuses when nothing is left to grade", async () => {
