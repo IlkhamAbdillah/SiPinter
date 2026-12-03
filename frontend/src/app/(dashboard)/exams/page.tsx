@@ -14,17 +14,27 @@ export default async function ExamsPage() {
     <div className="mx-auto max-w-6xl space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="font-inter-regular text-2xl" style={{ color: extendedColor.text.primary }}>
+          <h1
+            className="font-inter-bold text-4xl"
+            style={{ color: extendedColor.text.primary }}
+          >
             Ujian
           </h1>
-          <p className="mt-1 font-inter-regular text-xs" style={{ color: extendedColor.text.secondary }}>
-            Buat ujian, lalu unggah soal, kunci jawaban, dan lembar jawaban mahasiswa dari halaman ujian.
+          <p
+            className="mt-1 font-inter-regular text-xs"
+            style={{ color: extendedColor.text.secondary }}
+          >
+            Buat ujian, lalu unggah soal, kunci jawaban, dan lembar jawaban
+            mahasiswa dari halaman ujian.
           </p>
         </div>
         <Badge tone="info">{exams.length} ujian</Badge>
       </header>
 
-      <ul aria-label="Daftar ujian" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul
+        aria-label="Daftar ujian"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      >
         <li>
           <CreateExamDialog />
         </li>
@@ -47,8 +57,14 @@ export default async function ExamsPage() {
               >
                 {exam.exam_name}
               </p>
-              <p className="mt-1 font-inter-regular text-[11px]" style={{ color: extendedColor.text.secondary }}>
-                <span className="font-iosevka-charon-mono-bold" style={{ color: extendedColor.action.primary }}>
+              <p
+                className="mt-1 font-inter-regular text-[11px]"
+                style={{ color: extendedColor.text.secondary }}
+              >
+                <span
+                  className="font-iosevka-charon-mono-bold"
+                  style={{ color: extendedColor.action.primary }}
+                >
                   {exam.exam_code ?? "tanpa kode"}
                 </span>
                 {" · "}
@@ -59,7 +75,10 @@ export default async function ExamsPage() {
             {exam.graded_count > 0 ? (
               <Link
                 href={`/results/${exam.exam_id}`}
-                className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")}
+                className={cn(
+                  buttonVariants({ variant: "secondary", size: "sm" }),
+                  "w-full",
+                )}
                 style={buttonColors.secondary}
               >
                 Lihat rekapitulasi →
@@ -68,7 +87,10 @@ export default async function ExamsPage() {
               <span
                 role="link"
                 aria-disabled="true"
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full cursor-not-allowed hover:cursor-not-allowed")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "w-full cursor-not-allowed hover:cursor-not-allowed",
+                )}
                 style={
                   {
                     ...buttonColors.outline,

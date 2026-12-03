@@ -32,7 +32,10 @@ export function QuestionPaperCard({ exam }: { exam: Exam }) {
     }
     setProgress(0);
     try {
-      await apiUpload(paperUrl, file, { method: "PUT", onProgress: setProgress });
+      await apiUpload(paperUrl, file, {
+        method: "PUT",
+        onProgress: setProgress,
+      });
       setPreview(false);
       router.refresh();
     } catch (caught) {
@@ -55,24 +58,33 @@ export function QuestionPaperCard({ exam }: { exam: Exam }) {
   }
 
   return (
-    <Card labelledBy="question-paper-heading" className={`flex flex-col gap-4 ${preview && paper ? "lg:col-span-3" : ""}`}>
-      <CardHeading
-        id="question-paper-heading"
-        title="1. Soal (PDF)"
-        description="Unggah lembar soal agar bisa ditampilkan di web. Nama file bebas."
-      />
+    <Card
+      labelledBy="question-paper-heading"
+      className={`flex self-stretch flex-col gap-4 ${preview && paper ? "lg:col-span-3" : ""}`}
+    >
+      <CardHeading id="question-paper-heading" title="1. Soal (PDF)" />
 
       {paper ? (
         <div
           className="rounded-lg border px-3 py-2 font-inter-regular text-xs"
-          style={{ borderColor: extendedColor.border.default, color: extendedColor.text.primary }}
+          style={{
+            borderColor: extendedColor.border.default,
+            color: extendedColor.text.primary,
+          }}
         >
           <p className="truncate font-inter-bold" title={paper.filename}>
             {paper.filename}
           </p>
-          <p style={{ color: extendedColor.text.secondary }}>Diunggah {formatDateTime(paper.uploaded_at)}</p>
+          <p style={{ color: extendedColor.text.secondary }}>
+            Diunggah {formatDateTime(paper.uploaded_at)}
+          </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" className="h-8" onClick={() => setPreview((shown) => !shown)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8"
+              onClick={() => setPreview((shown) => !shown)}
+            >
               {preview ? "Tutup pratinjau" : "Pratinjau"}
             </Button>
             <a
@@ -80,17 +92,28 @@ export function QuestionPaperCard({ exam }: { exam: Exam }) {
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex h-8 items-center rounded-xl border px-3 font-inter-regular text-xs"
-              style={{ borderColor: extendedColor.border.default, color: extendedColor.action.primary }}
+              style={{
+                borderColor: extendedColor.border.default,
+                color: extendedColor.action.primary,
+              }}
             >
               Buka di tab baru
             </a>
-            <Button variant="outline" size="sm" className="h-8" onClick={remove}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={remove}
+            >
               Hapus
             </Button>
           </div>
         </div>
       ) : (
-        <p className="font-inter-regular text-xs" style={{ color: extendedColor.text.secondary }}>
+        <p
+          className="font-inter-regular text-xs"
+          style={{ color: extendedColor.text.secondary }}
+        >
           Belum ada file soal.
         </p>
       )}
@@ -102,6 +125,7 @@ export function QuestionPaperCard({ exam }: { exam: Exam }) {
         disabled={progress !== null}
         progress={progress}
         onFile={upload}
+        className="flex-1"
       />
       {error && <Alert tone="error">{error}</Alert>}
 

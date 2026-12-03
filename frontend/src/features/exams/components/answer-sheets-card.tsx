@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { CircleExclamationPoint } from "lucide-react";
 import { ApiError, apiUpload } from "@/lib/api-client";
 import { extendedColor } from "@/utils/extendedColor";
 import { errorMessage, skipReason } from "../messages";
@@ -14,11 +15,16 @@ const MAX_ZIP_MB = 100;
 
 export function AnswerSheetsCard({ exam }: { exam: Exam }) {
   const router = useRouter();
+  const guideDialogRef = useRef<HTMLDialogElement>(null);
   const [replace, setReplace] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<UploadReport | null>(null);
   const code = exam.exam_code;
+
+  function closeGuide() {
+    guideDialogRef.current?.close();
+  }
 
   async function upload(file: File) {
     setError(null);
@@ -36,15 +42,20 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
     }
     setProgress(0);
     try {
-      const result = await apiUpload<UploadReport>(`/api/exams/${exam.exam_id}/answer-sheets/upload`, file, {
-        fields: { replace: String(replace) },
-        onProgress: setProgress,
-      });
+      const result = await apiUpload<UploadReport>(
+        `/api/exams/${exam.exam_id}/answer-sheets/upload`,
+        file,
+        {
+          fields: { replace: String(replace) },
+          onProgress: setProgress,
+        },
+      );
       setReport(result);
       router.refresh();
     } catch (caught) {
       const naming =
-        caught instanceof ApiError && ["INVALID_FILENAME", "EXAM_CODE_MISMATCH"].includes(caught.code)
+        caught instanceof ApiError &&
+        ["INVALID_FILENAME", "EXAM_CODE_MISMATCH"].includes(caught.code)
           ? ` Nama file harus ${code}.zip atau ${code}_<NIM>.pdf (file Anda: ${file.name}).`
           : "";
       setError(errorMessage(caught) + naming);
@@ -54,22 +65,35 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
   }
 
   return (
-    <Card labelledBy="answer-sheets-heading" className="flex flex-col gap-4">
-      <CardHeading
-        id="answer-sheets-heading"
-        title="3. Lembar jawaban mahasiswa"
-        description={
-          code ? (
-            <>
-              Satu ZIP berisi semua PDF: <Code>{code}.zip</Code> berisi <Code>{code}_01.pdf</Code>,{" "}
-              <Code>{code}_02.pdf</Code>, ... Untuk satu mahasiswa: <Code>{code}_&lt;NIM&gt;.pdf</Code>.
-            </>
-          ) : undefined
-        }
-      />
+    <Card
+      labelledBy="answer-sheets-heading"
+      className="flex self-stretch flex-col gap-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <CardHeading
+          id="answer-sheets-heading"
+          title="3. Lembar jawaban mahasiswa"
+        />
+        <button
+          type="button"
+          className="inline-flex w-fit items-center gap-1.5 font-inter-regular text-xs hover:cursor-pointer hover:opacity-80"
+          style={{ color: extendedColor.action.primary }}
+          onClick={() => guideDialogRef.current?.showModal()}
+        >
+          <CircleExclamationPoint
+            size={14}
+            aria-hidden="true"
+            className="shrink-0"
+          />
+          <span className="underline underline-offset-2">Cara mengisi</span>
+        </button>
+      </div>
 
       {!code ? (
-        <Alert tone="warning">Ujian ini belum punya kode. Isi kode ujian lewat Edit ujian sebelum mengunggah.</Alert>
+        <Alert tone="warning">
+          Ujian ini belum punya kode. Isi kode ujian lewat Edit ujian sebelum
+          mengunggah.
+        </Alert>
       ) : (
         <>
           <FileDrop
@@ -79,6 +103,7 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
             disabled={progress !== null}
             progress={progress}
             onFile={upload}
+            className="flex-1"
           />
           <label
             className="flex items-start gap-2 font-inter-regular text-xs"
@@ -91,18 +116,74 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
               className="mt-0.5"
               style={{ accentColor: extendedColor.action.primary }}
             />
-            <span>
-              Ganti file yang sudah ada
-              <span className="block text-[11px]" style={{ color: extendedColor.text.secondary }}>
-                Hanya untuk lembar yang belum diverifikasi. Jawaban dan nilai lama akan dihapus.
-              </span>
-            </span>
+            <span>Ganti file yang sudah ada</span>
           </label>
         </>
       )}
 
       {error && <Alert tone="error">{error}</Alert>}
       {report && <UploadResult report={report} />}
+
+      <dialog
+        ref={guideDialogRef}
+        aria-labelledby={`answer-sheets-guide-${exam.exam_id}`}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeGuide();
+        }}
+        className="m-auto max-h-[85vh] w-[min(560px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border p-0 shadow-xl backdrop:bg-black/40"
+        style={{
+          backgroundColor: extendedColor.surface.default,
+          borderColor: extendedColor.border.default,
+        }}
+      >
+        <div className="p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <CardHeading
+              id={`answer-sheets-guide-${exam.exam_id}`}
+              title="Cara mengisi nama file"
+              description={
+                code ? (
+                  <>
+                    Satu ZIP berisi semua PDF: <Code>{code}.zip</Code> berisi{" "}
+                    <Code>{code}_01.pdf</Code>, <Code>{code}_02.pdf</Code>, ...
+                    Untuk satu mahasiswa: <Code>{code}_&lt;NIM&gt;.pdf</Code>.
+                  </>
+                ) : undefined
+              }
+            />
+            <button
+              type="button"
+              onClick={closeGuide}
+              aria-label="Tutup panduan"
+              className="rounded-lg px-2 font-inter-regular text-xl leading-none"
+              style={{ color: extendedColor.text.secondary }}
+            >
+              ×
+            </button>
+          </div>
+          {!code && (
+            <div className="mt-4">
+              <Alert tone="warning">
+                Kode ujian belum tersedia. Isi kode ujian lewat Edit ujian untuk
+                melihat format nama file.
+              </Alert>
+            </div>
+          )}
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={closeGuide}
+              className="rounded-lg px-3 py-2 font-inter-bold text-xs"
+              style={{
+                backgroundColor: extendedColor.action.primary,
+                color: extendedColor.auth.ivory,
+              }}
+            >
+              Mengerti
+            </button>
+          </div>
+        </div>
+      </dialog>
     </Card>
   );
 }
@@ -114,12 +195,22 @@ function UploadResult({ report }: { report: UploadReport }) {
       <Alert tone={report.uploaded.length > 0 ? "success" : "warning"}>
         {report.uploaded.length} lembar jawaban tersimpan
         {replaced > 0 && ` (${replaced} mengganti file lama)`}
-        {report.skipped.length > 0 && `, ${report.skipped.length} file dilewati`}.
+        {report.skipped.length > 0 &&
+          `, ${report.skipped.length} file dilewati`}
+        .
       </Alert>
       {report.skipped.length > 0 && (
-        <div className="max-h-56 overflow-auto rounded-lg border" style={{ borderColor: extendedColor.border.default }}>
+        <div
+          className="max-h-56 overflow-auto rounded-lg border"
+          style={{ borderColor: extendedColor.border.default }}
+        >
           <table className="w-full font-inter-regular text-[11px]">
-            <thead style={{ backgroundColor: extendedColor.surface.subtle, color: extendedColor.text.secondary }}>
+            <thead
+              style={{
+                backgroundColor: extendedColor.surface.subtle,
+                color: extendedColor.text.secondary,
+              }}
+            >
               <tr>
                 <th className="px-2 py-1 text-left">File</th>
                 <th className="px-2 py-1 text-left">Alasan dilewati</th>
@@ -127,9 +218,17 @@ function UploadResult({ report }: { report: UploadReport }) {
             </thead>
             <tbody style={{ color: extendedColor.text.primary }}>
               {report.skipped.map((entry, index) => (
-                <tr key={index} className="border-t" style={{ borderColor: extendedColor.border.default }}>
-                  <td className="whitespace-nowrap px-2 py-1">{entry.filename}</td>
-                  <td className="px-2 py-1">{skipReason(entry.code, entry.message)}</td>
+                <tr
+                  key={index}
+                  className="border-t"
+                  style={{ borderColor: extendedColor.border.default }}
+                >
+                  <td className="whitespace-nowrap px-2 py-1">
+                    {entry.filename}
+                  </td>
+                  <td className="px-2 py-1">
+                    {skipReason(entry.code, entry.message)}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -18,7 +18,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body
         className={`${InterBold.variable} ${InterExtraBold.variable} ${InterRegular.variable} ${IosevkaCharonMonoBold.variable}`}
       >
-        {children}
+        <div className="relative z-10">{children}</div>
       </body>
     </html>
   );

@@ -112,8 +112,7 @@ const statusSamples = [
 export default function PlaygroundPage() {
   return (
     <main
-      className="min-h-screen px-5 py-10 sm:px-8 lg:px-12"
-      style={{ backgroundColor: extendedColor.background.canvas }}
+      className="relative z-10 min-h-screen px-5 py-10 sm:px-8 lg:px-12"
     >
       <div
         className="mx-auto max-w-7xl rounded-2xl p-6 shadow-sm sm:p-10"

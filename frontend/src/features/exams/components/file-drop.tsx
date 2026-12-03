@@ -11,6 +11,7 @@ export function FileDrop({
   disabled,
   progress,
   onFile,
+  className,
 }: {
   accept: string;
   label: string;
@@ -19,6 +20,7 @@ export function FileDrop({
   /** 0–1 while uploading, null otherwise. */
   progress: number | null;
   onFile: (file: File) => void;
+  className?: string;
 }) {
   const inputId = useId();
   const [dragging, setDragging] = useState(false);
@@ -32,7 +34,7 @@ export function FileDrop({
   }
 
   return (
-    <div>
+    <div className={`flex flex-col ${className ?? ""}`}>
       <label
         htmlFor={inputId}
         onDragOver={(event) => {
@@ -41,7 +43,7 @@ export function FileDrop({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
-        className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed px-4 py-4 text-center transition-colors"
+        className="flex min-h-24 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed px-4 py-4 text-center transition-colors"
         style={{
           borderColor: dragging ? extendedColor.action.primary : extendedColor.border.default,
           backgroundColor: dragging ? extendedColor.surface.subtle : extendedColor.background.canvas,
