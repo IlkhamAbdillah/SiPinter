@@ -1,4 +1,5 @@
 import Link from "next/link";
+
 import { extendedColor } from "@/utils/extendedColor";
 
 export default function PublicLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -7,7 +8,7 @@ export default function PublicLayout({ children }: Readonly<{ children: React.Re
       <header
         className="relative z-10 border-b"
         style={{
-          backgroundColor: extendedColor.background.canvas,
+          backgroundColor: `color-mix(in srgb, ${extendedColor.background.canvas} 90%, transparent)`,
           borderColor: extendedColor.border.default,
         }}
       >

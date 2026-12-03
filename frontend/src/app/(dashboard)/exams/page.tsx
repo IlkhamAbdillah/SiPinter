@@ -17,7 +17,7 @@ export default async function ExamsPage() {
     <div className="mx-auto max-w-5xl space-y-4">
       <header>
         <h1
-          className="font-iosevka-charon-mono-bold text-4xl"
+          className="font-inter-bold text-4xl"
           style={{ color: extendedColor.text.primary }}
         >
           Ujian

@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 import { AtSign, Mail, Globe } from "lucide-react";
 
 import { Button } from "@/components/layout/Button";
@@ -8,29 +7,8 @@ import { extendedColor } from "@/utils/extendedColor";
 export default function HomePage() {
   return (
     <main
-      className="min-h-[calc(100vh-65px)] px-5 py-8 sm:px-8 sm:py-12"
-      style={{ backgroundColor: extendedColor.background.canvas }}
+      className="relative z-10 min-h-[calc(100vh-65px)] px-5 py-8 sm:px-8 sm:py-12"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-y-0 left-0 z-0 hidden w-[45vw] overflow-hidden lg:block"
-      >
-        <Image
-          src="/images/back-wave.webp"
-          alt=""
-          fill
-          priority
-          className="object-contain object-left-bottom"
-        />
-        <Image
-          src="/images/front-wave.webp"
-          alt=""
-          fill
-          priority
-          className="object-contain object-left-bottom"
-        />
-      </div>
-
       <section
         className="relative z-10 mx-auto grid min-h-[620px] overflow-hidden lg:grid-cols-2"
         style={{ borderColor: extendedColor.border.default }}
