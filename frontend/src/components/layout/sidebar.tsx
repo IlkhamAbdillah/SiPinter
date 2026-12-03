@@ -112,15 +112,16 @@ export function Sidebar({ user }: { user: CurrentUser }) {
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 font-inter-regular text-xs transition-colors hover:bg-white/10"
+                className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 font-inter-regular text-xs transition-colors hover:bg-[var(--button-hover)] hover:cursor-pointer"
                 style={{
                   backgroundColor: active
                     ? `color-mix(in srgb, ${extendedColor.auth.ivory} 12%, transparent)`
-                    : "transparent",
+                    : undefined,
                   color: active
                     ? extendedColor.auth.ivory
                     : extendedColor.status["info-surface"],
-                }}
+                  "--button-hover": `color-mix(in srgb, ${extendedColor.auth.ivory} 8%, transparent)`,
+                } as React.CSSProperties}
               >
                 <NavIcon name={icon} />
                 {label}
