@@ -7,6 +7,20 @@ title: Deployment ke EC2
 
 Produksi berjalan di satu instance EC2 sebagai tiga container Docker: **nginx** (image resmi `nginx:alpine`, konfigurasi disimpan di server), **frontend** (Next.js), dan **backend** (Express). Database memakai **AWS RDS**. Setiap push ke `main` otomatis di-deploy oleh GitHub Actions. Gambaran arsitekturnya ada di [Arsitektur Sistem](architecture.html#10-deployment).
 
+## Kondisi produksi saat ini
+
+| Bagian | Nilai |
+| --- | --- |
+| URL aplikasi | https://sipinter.ilkham.my.id (satu-satunya origin untuk browser: `/` → frontend, `/api/*` → backend) |
+| URL API untuk Postman/curl | `sipinter-api.ilkham.my.id` diarahkan ke `/api/*` backend (jangan dipakai dari browser: cookie sesi `__Host-` hanya berlaku di domain utama). Per 2026-12-04 sertifikatnya belum mencakup domain ini, jadi HTTPS ke domain ini gagal; pakai `https://sipinter.ilkham.my.id/api/...` atau terbitkan ulang sertifikat dengan `-d sipinter.ilkham.my.id -d sipinter-api.ilkham.my.id` (bagian 4) |
+| Server | EC2 Ubuntu, user SSH `ubuntu`, folder `/opt/sipinter` |
+| HTTPS | Let's Encrypt, sertifikat di `/etc/letsencrypt` di host |
+| Database | AWS RDS, nama database `sipinter_test`. Jangan pernah memakainya sebagai `TEST_DATABASE_URL` (integration test menghapus schema database `*_test`) |
+| File | S3 `sipinter-storage` (`ap-southeast-1`) lewat IAM role `SiPinterEC2S3Role` |
+| AI | Diatur admin di halaman Pengaturan: OpenRouter, model `nvidia/nemotron-3.5-super-vl:free` |
+| `.env.production` | `APP_ORIGIN=https://sipinter.ilkham.my.id`, `CORS_ORIGINS` kosong, `S3_BUCKET`, `AWS_REGION`, `SETTINGS_ENCRYPTION_KEY`, koneksi RDS |
+| Akun | Dibuat dengan `create-user.js` (seed tidak pernah dijalankan di produksi); daftar akun demo ada di `README.md` |
+
 ## 1. Alur CI/CD
 
 File: `.github/workflows/ci-cd.yml`.
@@ -36,7 +50,7 @@ Sebelum mengubah apa pun, workflow memeriksa bahwa `.env.production` dan `nginx/
 
 ## 2. Persiapan EC2 (sekali saja)
 
-1. **Security group EC2**: inbound `22` (SSH) dan `80` (HTTP), nanti `443` (HTTPS). Port 3000/4000 **tidak** perlu dibuka; hanya Nginx yang menerima traffic dari luar.
+1. **Security group EC2**: inbound `22` (SSH), `80` (HTTP, untuk redirect dan ACME) dan `443` (HTTPS). Outbound HTTPS harus terbuka (S3, GHCR, AI provider; default security group sudah mengizinkan). Port 3000/4000 **tidak** perlu dibuka; hanya Nginx yang menerima traffic dari luar.
 2. **Security group RDS**: inbound `5432` hanya dari security group EC2.
 3. **Pasang Docker** (contoh Amazon Linux 2023):
    ```bash
@@ -68,6 +82,7 @@ Sebelum mengubah apa pun, workflow memeriksa bahwa `.env.production` dan `nginx/
    cd /opt/sipinter
    docker compose run --rm --no-deps backend node dist/db/create-user.js --name "Nama Admin" --email admin@kampus.ac.id --role admin
    ```
+9. **AI provider** (setelah deploy, dari browser): login sebagai admin → **Pengaturan → AI Provider** → isi API key dan model → "Jadikan provider aktif" → cek tab **Konektivitas**. Butuh `SETTINGS_ENCRYPTION_KEY` di `.env.production`. Pengaturan penilaian lain (`GRADING_*`, lihat `.env.production.example`) punya default dan tidak wajib diisi.
 
 ## 2a. Penyimpanan file (S3)
 
@@ -213,7 +228,7 @@ Setelah mengubah konfigurasi: `docker compose exec nginx nginx -t && docker comp
 
 ## 5. HTTPS dan cookie
 
-Di produksi cookie sesi memakai `Secure` dan prefix `__Host-`, jadi **browser hanya menyimpannya lewat HTTPS**. Lewat `http://<ip-ec2>` login akan tampak berhasil tetapi sesi langsung hilang.
+HTTPS sudah aktif untuk `sipinter.ilkham.my.id`. Di produksi cookie sesi memakai `Secure` dan prefix `__Host-`, jadi **browser hanya menyimpannya lewat HTTPS**. Lewat `http://<ip-ec2>` login akan tampak berhasil tetapi sesi langsung hilang.
 
 - **Sementara (tanpa domain)**: set `SECURE_COOKIES=false` dan `APP_ORIGIN=http://<ip-ec2>` di `.env.production`. Hanya untuk uji coba; password dan cookie lewat jaringan tanpa enkripsi.
 - **Dengan domain**: arahkan DNS ke Elastic IP, terbitkan sertifikat (mis. Let's Encrypt/certbot), pakai konfigurasi HTTPS di bagian 4, buka port 443, lalu hapus `SECURE_COOKIES` dan set `APP_ORIGIN=https://<domain>`. Alternatif tanpa mengelola sertifikat di EC2: Cloudflare proxy atau AWS ALB + ACM di depan Nginx.
@@ -226,9 +241,20 @@ Semua perintah dari `/opt/sipinter` di EC2:
 | --- | --- |
 | Melihat status container | `docker compose ps` |
 | Melihat log | `docker compose logs -f backend` (atau `frontend`, `nginx`) |
-| Restart | `docker compose restart backend` |
+| Restart | `docker compose restart backend` (tidak membaca ulang `.env.production`) |
+| Menerapkan perubahan `.env.production` | `docker compose up -d --force-recreate --wait backend && docker compose exec -T nginx nginx -s reload` |
+| Melihat log penilaian AI | `docker compose logs --tail 100 backend \| grep grading` |
+| Membuat akun | `docker compose run --rm --no-deps backend node dist/db/create-user.js --name "..." --email ... --role lecturer` |
+| Masuk ke container | `docker compose exec backend sh` (image Alpine: `sh`, bukan `bash`) |
 | Rollback ke commit lama | ubah `IMAGE_TAG=<sha-lama>` di `.env`, lalu `docker compose pull && docker compose up -d` (migrasi tidak di-rollback) |
 | Menjalankan migrasi manual | `docker compose run --rm --no-deps backend node dist/db/migrate.js` |
+
+Catatan dari pengalaman deploy:
+
+- Skrip deploy dikirim lewat `ssh ... bash -s` (stdin). Perintah `docker compose run/exec` di dalamnya wajib memakai `-T` dan `< /dev/null`; tanpa itu perintah bisa "memakan" sisa skrip dan job tetap terlihat sukses.
+- Reload nginx setelah container frontend/backend dibuat ulang, karena nginx menyimpan IP container lama.
+- `migrate.js` dan `create-user.js` membaca seluruh env, jadi ikut gagal jika `S3_BUCKET` belum diisi.
+- `db:seed` menolak berjalan di produksi dan di host RDS. Akun seed dengan password publik tidak boleh ada di produksi.
 
 Image di GHCR bersifat private secara default. Untuk `pull` manual di server (mis. saat rollback), login dulu dengan Personal Access Token (scope `read:packages`), atau jadikan package public di halaman **Packages** GitHub.
 

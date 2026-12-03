@@ -1,6 +1,10 @@
 # SiPinter
 Aplikasi bantuan penilaian hasil tugas dan ujian mahasiswa
 
+**Aplikasi:** https://sipinter.ilkham.my.id · **Dokumentasi:** https://ilkhamabdillah.github.io/SiPinter/
+
+Dosen mengunggah PDF hasil scan lembar jawaban, AI membaca tulisan tangan (OCR) dan menilai setiap jawaban terhadap kunci jawaban, lalu dosen meninjau, mengoreksi, dan memverifikasi nilainya.
+
 TIF Team  
 Ketua Kelompok: Muhammad Fachry Alfareeza - 24/540199/TK/59922  
 Anggota 1: Muhammad Ilkham Abdillah - 24/537977/TK/59653  
@@ -17,6 +21,9 @@ Repository dibagi menjadi proyek-proyek yang berdiri sendiri, masing-masing deng
 | `frontend/` | Frontend Next.js (App Router, React, TypeScript, Tailwind CSS). `package.json` + lockfile sendiri |
 | `backend/` | Backend Express.js + Node.js + TypeScript, akses PostgreSQL lewat `pg` (connection pool, query berparameter), validasi Zod. `package.json` + lockfile sendiri |
 | `backend/database/` | Migrasi SQL (`migrations/0001_*.sql`, ...), seed, init Postgres lokal, dan `scripts/create-app-user.sql` (user least-privilege RDS) |
+| `backend/src/modules/grading/` | Penilaian otomatis: worker di proses backend → PDF jadi gambar → AI provider aktif (OCR + penilaian) → simpan jawaban dan nilai |
+| `ml/` | Alat evaluasi OCR (Python, CER/WER) untuk membandingkan model; terpisah dari aplikasi. Lihat [`ml/README.md`](ml/README.md) |
+| `docs/` | Situs dokumentasi (GitHub Pages / Jekyll) |
 | `docker-compose.yml` | Stack **produksi** di EC2: `nginx` (image resmi, konfigurasi di server) + `frontend` + `backend` |
 | `docker-compose.dev.yml` | PostgreSQL dan S3 mock (`adobe/s3mock`, bucket `sipinter-dev`) lokal **khusus development** |
 | `.github/workflows/ci-cd.yml` | CI (lint, typecheck, test, build) di setiap branch dan PR + CD (image ke GHCR → deploy ke EC2) hanya saat push ke `main` |
@@ -26,7 +33,7 @@ Browser hanya berbicara dengan satu origin. Request ke `/api/*` diteruskan ke Ex
 
 ## Prasyarat
 
-- Node.js 22.12 atau lebih baru
+- Node.js 22.13 atau lebih baru
 - Docker (untuk database dan S3 mock lokal)
 
 ## Menjalankan aplikasi (development)
@@ -51,9 +58,9 @@ Akun untuk mencoba aplikasi di https://sipinter.ilkham.my.id:
 | `tasya@sipinter.id` | `tasya123` | lecturer |
 | `fachry@sipinter.id` | `fachry123` | lecturer |
 
-> Ganti password akun-akun ini atau nonaktifkan akunnya setelah demo/penilaian selesai: repository ini public.
-
 Akun development lokal dibuat oleh `npm run db:seed` (lihat `backend/database/seeds/0001_dev_data.sql`).
+
+Mencoba penilaian otomatis di lokal: login sebagai admin seed, buka **Pengaturan → AI Provider**, isi API key OpenRouter dan model (mis. `nvidia/nemotron-3.5-super-vl:free`), klik "Jadikan provider aktif". `SETTINGS_ENCRYPTION_KEY` di `backend/.env` harus diisi (`openssl rand -base64 32`) agar API key bisa disimpan.
 
 ## Perintah
 
@@ -108,13 +115,20 @@ Error tak terduga selalu dikembalikan sebagai `500 INTERNAL_ERROR` tanpa detail 
 | `GET /api/answer-sheets/:sheetId/file` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF lembar jawaban |
 | `GET /api/answer-sheets/:sheetId` | Lembar jawaban: semua soal ujian, jawaban mahasiswa, dan nilai |
 | `PATCH /api/answer-sheets/:sheetId` | `{ verification_status: "pending" \| "verified" }` — hanya lembar yang sudah dinilai yang bisa `verified` |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ student_answer_text }` → koreksi teks hasil OCR oleh dosen |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ points }` → nilai dosen untuk satu soal; nilai lembar dihitung ulang |
 | `DELETE /api/answer-sheets/:sheetId` | Hapus lembar jawaban beserta jawaban, nilai, dan PDF-nya |
+| `GET /api/exams/:examId/grading` | Status antrean penilaian AI ujian (jumlah per status, progres terbaru, alasan tidak bisa dimulai) |
+| `POST /api/exams/:examId/grading` | `{ sheet_ids? }` → antrekan lembar yang dicentang (dinilai ulang), atau semua yang belum dinilai/gagal (`202`) |
+| `DELETE /api/exams/:examId/grading` | Hentikan penilaian: keluarkan lembar dari antrean dan batalkan yang sedang diproses |
+| `GET /api/settings/ai`, `PUT /api/settings/ai/:provider`, `PUT /api/settings/ai/active`, `POST /api/settings/ai/:provider/test` | Pengaturan AI provider (API key terenkripsi, tidak pernah dikirim balik) — **admin saja** |
+| `GET /api/settings/connectivity/:target` | Tes koneksi `database`, `storage` (S3), `ai_provider` — **admin saja** |
 
 Aturan data ujian:
 
 - Dosen hanya bisa melihat dan mengubah ujian miliknya (beserta soal dan lembar jawabannya). Admin bisa mengakses semua ujian. Ujian milik orang lain dijawab `404`, sama seperti ujian yang tidak ada.
 - `question_type`: `multiple_choice`, `short_answer`, atau `essay` (menentukan cara penilaian). `verification_status`: `pending` (belum ditinjau dosen) atau `verified`. Keduanya juga dijaga `CHECK` constraint di migrasi `0003`.
-- Jawaban (`answers`) dan nilai (`scores`) hanya bisa dibaca lewat API. Keduanya nanti ditulis oleh pipeline penilaian (backend memanggil AI provider), bukan dikirim dari browser.
+- Jawaban (`answers`) dan nilai (`scores`) ditulis oleh pipeline penilaian (backend memanggil AI provider), bukan dikirim dari browser. Dosen punya keputusan akhir: boleh mengoreksi **teks** jawaban hasil OCR dan memberi **nilai per soal**; nilai akhir lembar selalu dihitung server. Lembar yang sudah `verified` tidak bisa diubah.
 - `exam_code`: 3–30 huruf kecil/angka, tanpa `_`, unik di seluruh sistem. Nama file upload lembar jawaban diawali kode ini.
 - `question_types`: format soal yang dicentang saat membuat ujian; soal hanya boleh bertipe ini. Setiap soal punya bobot `points` (default 1).
 - `file_path` / `question_paper_path` (lokasi PDF di S3) tidak pernah dikirim ke client; API hanya memberi `has_file` / `question_paper` dan URL presigned berumur pendek.
@@ -179,8 +193,20 @@ Saat menyiapkan RDS:
    ```
    Jangan menaruh `sslmode` di `DATABASE_URL`; API menolaknya agar pengaturan TLS hanya ada di `DATABASE_SSL`. Dengan `NODE_ENV=production`, API menolak berjalan tanpa TLS dan tanpa `APP_ORIGIN` (mis. `https://sipinter.example.com`).
 
+## Produksi
+
+- **Domain:** `sipinter.ilkham.my.id` adalah satu-satunya origin yang dipakai browser (`/` → frontend, `/api/*` → backend). HTTPS dari Let's Encrypt.
+- **Server:** satu EC2 (Ubuntu) dengan tiga container (nginx, frontend, backend), folder `/opt/sipinter`. Setiap push ke `main` di-deploy otomatis.
+- **Database:** AWS RDS, nama database `sipinter`
+- **File:** bucket S3 `sipinter-storage` lewat IAM role EC2.
+- **AI:** provider aktif diatur admin di halaman Pengaturan (saat ini OpenRouter, model `nvidia/nemotron-3.5-super-vl:free`).
+
 ## Status
 
-Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan), kode ujian + format soal + bobot, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, halaman frontend Ujian (daftar, tambah, edit, detail dengan tiga upload dan daftar mahasiswa).
+Sudah:
 
-Belum: penilaian otomatis (backend mengirim lembar jawaban ke AI provider untuk OCR + penilaian), penulisan jawaban & nilai oleh pipeline, halaman frontend penilaian/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.
+- Infrastruktur: frontend/backend terpisah dengan Dockerfile masing-masing, Nginx + HTTPS, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), RDS dengan user least-privilege, S3 lewat IAM role.
+- Backend: env validation, error handling, health check, migrasi + seed, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin (API), ujian/soal/kunci jawaban/lembar jawaban/hasil dengan aturan kepemilikan, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, koreksi teks OCR dan nilai dosen per soal, pengaturan AI provider + tes konektivitas, **penilaian otomatis** (OCR + penilaian oleh AI provider di worker latar belakang, antrean di database, bisa dihentikan, log token/biaya di `grading_runs`).
+- Frontend: login/logout, Ujian (daftar, tambah, edit, detail dengan upload, daftar mahasiswa, kartu "Penilaian otomatis (AI)"), Soal & Kunci Jawaban, Penilaian (PDF di samping jawaban, koreksi OCR, nilai dosen, alasan AI, nilai ulang dengan AI, verifikasi), Rekapitulasi + unduh CSV, Pengaturan (admin: AI provider dan peta konektivitas).
+
+Belum: data asli di Dashboard (masih contoh statis), halaman manajemen akun (akun dibuat lewat API/CLI), komponen shadcn/ui, backup database terjadwal, dan format request `anthropic`/`gemini` untuk penilaian (saat ini hanya provider OpenAI-compatible: OpenRouter, OpenAI, self-hosted).

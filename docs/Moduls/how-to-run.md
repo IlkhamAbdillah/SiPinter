@@ -28,9 +28,9 @@ Panduan ini menjalankan seluruh aplikasi di komputer Anda: database PostgreSQL (
 
 | Kebutuhan | Versi | Untuk apa | Cek dengan |
 | --- | --- | --- | --- |
-| Node.js | 22.12 atau lebih baru | Menjalankan backend, frontend, dan script | `node -v` |
+| Node.js | 22.13 atau lebih baru | Menjalankan backend, frontend, dan script | `node -v` |
 | npm | ikut Node.js | Menginstal dependency | `npm -v` |
-| Docker | Docker Desktop atau Docker Engine | Menjalankan PostgreSQL lokal | `docker --version` |
+| Docker | Docker Desktop atau Docker Engine | Menjalankan PostgreSQL dan S3 mock lokal | `docker --version` |
 | Git | – | Mengambil kode | `git --version` |
 
 Di Windows, jalankan proyek dari **WSL2** (Ubuntu) agar perintah dan path sama seperti di panduan ini.
@@ -42,6 +42,7 @@ Port yang dipakai:
 | `3000` | Frontend Next.js (buka ini di browser) |
 | `4000` | Backend Express API |
 | `5433` | PostgreSQL di Docker (hanya bisa diakses dari komputer sendiri) |
+| `9090` | S3 mock (`adobe/s3mock`) di Docker |
 
 ## 2. Ringkasan cepat
 
@@ -125,6 +126,8 @@ Applied migrations:
   0001_initial_schema.sql
   0002_auth_sessions.sql
   0003_question_types_and_sheet_status.sql
+  ...
+  0008_grading.sql
 ```
 
 Aman dijalankan berulang kali; jika tidak ada migrasi baru, tidak ada yang berubah. Jalankan lagi setiap kali ada file migrasi baru dari anggota tim (mis. setelah `git pull`).
@@ -138,7 +141,7 @@ npm run db:seed
 **Apa yang terjadi:** script `backend/src/db/seed.ts` menjalankan `backend/database/seeds/0001_dev_data.sql` dalam satu transaksi:
 
 1. **Mengosongkan semua tabel** (`TRUNCATE ... RESTART IDENTITY`), sehingga id kembali mulai dari 1.
-2. Mengisi 3 akun, 10 mahasiswa, 3 ujian, 15 soal beserta kunci jawaban, 6 lembar jawaban beserta jawaban dan nilainya.
+2. Mengisi 3 akun, 10 mahasiswa ditambah mahasiswa NIM `01`–`99` (sama seperti di produksi), 3 ujian, 15 soal beserta kunci jawaban, 6 lembar jawaban beserta jawaban dan nilainya.
 
 Karena menghapus data, seed **menolak berjalan** jika `NODE_ENV=production` atau database-nya AWS RDS.
 
@@ -148,7 +151,9 @@ Akun hasil seed (password semuanya `sipinter-dev`):
 | --- | --- | --- |
 | `budi.santoso@example.com` | lecturer | Pemilik ujian 1 (Basis Data) dan 2 (Algoritma) |
 | `siti.rahmawati@example.com` | lecturer | Pemilik ujian 3 (Rekayasa Perangkat Lunak) |
-| `andi.pratama@example.com` | admin | Bisa melihat semua ujian dan mengelola akun |
+| `andi.pratama@example.com` | admin | Bisa melihat semua ujian, mengelola akun, dan membuka halaman Pengaturan |
+
+Akun ini hanya ada di database lokal. Akun untuk aplikasi produksi tercantum di `README.md`.
 
 ### 3.7 Jalankan aplikasi
 
@@ -185,7 +190,18 @@ npm run dev:web    # hanya frontend
 
 **Cara browser mencapai API:** browser selalu memanggil `localhost:3000/api/...`. Next.js meneruskannya ke Express di `localhost:4000`. Karena browser hanya melihat satu origin, cookie sesi tetap aman dan CORS tidak diperlukan.
 
-> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions`), **Penilaian** (`/answer-sheets/[id]`: PDF lembar jawaban di samping jawaban hasil OCR yang bisa dikoreksi dosen, tab per tipe soal dengan nilai dosen per soal untuk isian/uraian, verifikasi) dan **Rekapitulasi** (`/results`) sudah terhubung ke API. Dashboard masih data contoh statis. Nilai baru muncul setelah pipeline penilaian (backend → AI provider) tersedia; data seed sudah berisi contoh nilai.
+> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions/[examId]`), **Penilaian** (`/answer-sheets/[id]`), **Rekapitulasi** (`/results/[examId]`) dan **Pengaturan** (`/settings`, admin) sudah terhubung ke API. Dashboard masih data contoh statis. Data seed sudah berisi contoh nilai, jadi halaman Penilaian dan Rekapitulasi bisa dicoba tanpa AI.
+
+### Mencoba penilaian otomatis (AI)
+
+1. Isi `SETTINGS_ENCRYPTION_KEY` di `backend/.env` (`openssl rand -base64 32`), lalu jalankan ulang `npm run dev`. Tanpa ini API key tidak bisa disimpan.
+2. Login sebagai `andi.pratama@example.com`, buka **Pengaturan → AI Provider → OpenRouter**, isi API key dan model (mis. `nvidia/nemotron-3.5-super-vl:free`), klik "Ambil daftar model" untuk mengecek, lalu "Jadikan provider aktif". Tab **Konektivitas** menguji database, S3, dan AI provider.
+3. Login sebagai dosen pemilik ujian, buka ujian, unggah lembar jawaban, centang mahasiswa di daftar lalu klik "Nilai N lembar terpilih" (atau "Nilai semua yang belum dinilai"). Status per mahasiswa diperbarui otomatis setiap 4 detik; log worker muncul di terminal `[api]`.
+4. Buka "Lihat detail" untuk meninjau hasil: tombol "i" menampilkan alasan AI, "Nilai ulang dengan AI" menilai ulang lembar itu saja.
+
+Tanpa database dan S3, pipeline juga bisa dicoba pada satu PDF dengan `npm run grading:try -- --pdf lembar.pdf --key kunci.csv` (API key dari `OPENROUTER_API_KEY` di `backend/.env`).
+
+### Mencoba upload lembar jawaban
 
 Mencoba upload lembar jawaban dengan data seed (mahasiswa NIM `01`–`99` tersedia): buka ujian, lihat kodenya (mis. `basdat2026`), lalu unggah `basdat2026_01.pdf` atau ZIP `basdat2026.zip` berisi `basdat2026_01.pdf`, `basdat2026_02.pdf`, ... Nama file wajib mengikuti pola ini; isinya harus PDF sungguhan.
 
@@ -338,6 +354,11 @@ Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. K
 | Upload menjawab `503 STORAGE_NOT_CONFIGURED` | `S3_BUCKET` belum ada di `backend/.env`. Salin bagian *File storage* dari `backend/.env.example`, lalu restart API |
 | Upload menjawab `502 STORAGE_UNAVAILABLE` | S3 mock belum menyala (`npm run db:up`, cek `docker ps`) atau `S3_ENDPOINT` salah. Detail ada di log API |
 | Upload lembar jawaban ditolak `INVALID_FILENAME` / `EXAM_CODE_MISMATCH` | Nama file harus `<kode>_<NIM>.pdf` atau `<kode>.zip` dengan kode ujian yang sama persis |
+| Menyimpan API key di Pengaturan menjawab `503 SETTINGS_ENCRYPTION_NOT_CONFIGURED` | `SETTINGS_ENCRYPTION_KEY` belum diisi di `backend/.env`. Isi lalu restart API |
+| Tombol penilaian AI nonaktif / `409 AI_PROVIDER_NOT_CONFIGURED` | Belum ada provider aktif. Admin mengaturnya di **Pengaturan → AI Provider** |
+| `409 EXAM_HAS_NO_ANSWER_KEY` | Ada soal tanpa kunci jawaban. Unggah CSV kunci jawaban lengkap |
+| Lembar gagal dinilai (`AI_RATE_LIMITED`, `AI_TIMEOUT`, `AI_INVALID_OUTPUT`, ...) | Pesan di daftar mahasiswa menjelaskan sebabnya. Model gratis punya batas request; tunggu sebentar lalu nilai ulang lembar yang gagal. Daftar lengkap kode: [Dokumentasi API](api.html#penilaian-otomatis-ai) |
+| Lembar gagal dengan `NO_ANSWERS_FOUND` | Tidak ada satu pun jawaban yang terbaca. Periksa apakah PDF-nya benar, lalu nilai ulang |
 
 ## 12. Tanpa Docker / memakai AWS RDS
 

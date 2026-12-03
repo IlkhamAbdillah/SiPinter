@@ -7,7 +7,7 @@ title: Arsitektur Sistem
 
 SiPinter (**Sistem Koreksi Jawaban Otomatis**) membantu dosen mengoreksi lembar jawaban ujian mahasiswa. Dosen mengunggah PDF hasil scan lembar jawaban; sistem membaca tulisan tangan (OCR), menilai setiap jawaban sesuai kunci jawaban, lalu dosen meninjau dan memverifikasi hasilnya.
 
-Dokumen ini menjelaskan arsitektur target, struktur repository, dan apa saja yang **sudah** maupun **belum** diimplementasikan. Cara menjalankan proyek ada di [Cara Menjalankan Proyek](how-to-run.html); detail setiap endpoint ada di [Dokumentasi API](api.html).
+Aplikasi berjalan di https://sipinter.ilkham.my.id. Dokumen ini menjelaskan arsitektur, struktur repository, dan apa saja yang **sudah** maupun **belum** diimplementasikan. Cara menjalankan proyek ada di [Cara Menjalankan Proyek](how-to-run.html); detail setiap endpoint ada di [Dokumentasi API](api.html).
 
 ## Daftar isi
 
@@ -36,10 +36,10 @@ Ringkasnya:
       │ HTTPS
       ▼
  ┌──────────────┐        ┌──────────── AWS EC2 ────────────┐        ┌──────────────────────┐
- │  Frontend    │ /api/* │  ┌──────────────────┐           │  HTTP  │ AI provider (LLM     │
- │  Next.js     │───────▶│  │ Backend          │───────────┼───────▶│ vision): Ollama/vLLM │
- │  + React     │◀───────│  │ Express.js       │◀──────────┼────────│ lokal, Claude,       │
- └──────────────┘        │  └──────┬───────┬───┘           │        │ OpenAI, Gemini       │
+ │  Frontend    │ /api/* │  ┌──────────────────┐           │ HTTPS  │ AI provider (LLM     │
+ │  Next.js     │───────▶│  │ Backend          │───────────┼───────▶│ vision): OpenRouter, │
+ │  + React     │◀───────│  │ Express.js       │◀──────────┼────────│ OpenAI, self-hosted  │
+ └──────────────┘        │  └──────┬───────┬───┘           │        │ (OpenAI-compatible)  │
                          └─────────┼───────┼───────────────┘        └──────────────────────┘
                                    │       │ simpan/ambil PDF
                      query/update  ▼       ▼
@@ -60,12 +60,12 @@ Prinsip utama:
 
 | Komponen | Teknologi | Tanggung jawab | Status |
 | --- | --- | --- | --- |
-| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload, Penilaian dengan koreksi OCR dan nilai dosen, Rekapitulasi + unduh CSV; dashboard masih placeholder) |
-| **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil) |
+| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, menjalankan dan memantau penilaian AI, meninjau hasil koreksi | **Sudah** (login/logout, Ujian dengan upload dan penilaian AI, Soal & Kunci Jawaban, Penilaian dengan koreksi OCR, nilai dosen dan nilai ulang AI, Rekapitulasi + unduh CSV, Pengaturan admin); Dashboard masih data contoh statis |
+| **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, antrean dan worker penilaian | **Sudah** (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil, pengaturan, penilaian otomatis) |
 | **AI provider** | Model vision-language lewat API: OpenRouter, OpenAI, lokal (Ollama/vLLM, OpenAI-compatible); Claude dan Gemini baru bisa diatur, belum dipakai menilai | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | **Sudah** (pengaturan di halaman Pengaturan, tombol "Penilaian otomatis" di halaman ujian) |
-| **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (nanti juga hasil proses: gambar, log) | Sudah (PDF soal & lembar jawaban) |
+| **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (gambar halaman untuk AI dibuat di memori, tidak disimpan) | Sudah |
 | **Database** | PostgreSQL di AWS RDS (lokal: Docker) | Data pengguna, metadata pekerjaan koreksi, hasil penilaian dan laporan | Sudah (skema, migrasi, seed) |
-| **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTP; HTTPS belum) |
+| **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi, TLS | Sudah (HTTPS Let's Encrypt) |
 
 Model yang dipakai saat ini: **`nvidia/nemotron-3.5-super-vl:free`** lewat **OpenRouter**. Satu model mengerjakan OCR tulisan tangan sekaligus penilaian, sehingga tidak perlu AI service Python terpisah. Provider dan model bisa diganti dari halaman Pengaturan tanpa mengubah kode.
 
@@ -75,10 +75,11 @@ Model yang dipakai saat ini: **`nvidia/nemotron-3.5-super-vl:free`** lewat **Ope
 | --- | --- | --- |
 | 1 | Dosen membuat ujian (judul, kode, format soal), mengunggah PDF soal, kunci jawaban (CSV dari template), dan lembar jawaban (PDF/ZIP) melalui frontend. | **Sudah** |
 | 2 | Backend menyimpan metadata di PostgreSQL dan file PDF di S3. | **Sudah** (`POST /api/exams/:examId/answer-sheets/upload`) |
-| 3 | Dosen menekan "Nilai N lembar" (bisa sebagian dulu untuk uji coba). Worker backend mengubah halaman PDF menjadi gambar (pdf.js) dan mengirimnya, bersama daftar soal, ke AI provider aktif. | **Sudah** (`POST /api/exams/:examId/grading`) |
+| 3 | Dosen mencentang lembar lalu menekan "Nilai N lembar terpilih", atau "Nilai semua yang belum dinilai" (dari halaman Penilaian juga bisa "Nilai ulang dengan AI" untuk satu lembar). Worker backend mengubah halaman PDF menjadi gambar (pdf.js) dan mengirimnya, bersama daftar soal, ke AI provider aktif. | **Sudah** (`POST /api/exams/:examId/grading`) |
 | 4 | Model membaca jawaban mahasiswa (OCR, tanpa kunci jawaban). Pilihan ganda dinilai di kode; isian/uraian dinilai model (skor, kemiripan, alasan). | **Sudah** |
 | 5 | Backend menyimpan jawaban dan skor di PostgreSQL (`answers`, `scores`, `grading_runs`). | **Sudah** |
-| 6 | Frontend menampilkan hasil koreksi; dosen meninjau dan menandai lembar jawaban `verified`. | **Sudah** (halaman Penilaian) |
+| 6 | Frontend menampilkan hasil koreksi dan alasan AI; dosen mengoreksi teks OCR atau memberi nilai per soal bila perlu, lalu menandai lembar jawaban `verified`. | **Sudah** (halaman Penilaian) |
+| 7 | Dosen melihat rekap nilai lembar yang sudah diverifikasi dan mengunduh CSV. | **Sudah** (halaman Rekapitulasi) |
 
 Status lembar jawaban (`verification_status`):
 
@@ -101,7 +102,17 @@ PDF (dari S3) ─▶ PDF → gambar ─▶ AI provider (model vision-language) �
                                     pilihan ganda, isian, uraian         • scores (nilai lembar)
 ```
 
-Tipe soal diambil dari `question_type` di database: `multiple_choice`, `short_answer`, atau `essay` (dijaga `CHECK` constraint di migrasi `0003`). Pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai langsung di kode; isian lain dan uraian dinilai oleh model. Teks yang sudah dikoreksi dosen tidak ditimpa OCR dan nilai dosen (`lecturer_score`) tidak pernah diubah.
+Tipe soal diambil dari `question_type` di database: `multiple_choice`, `short_answer`, atau `essay` (dijaga `CHECK` constraint di migrasi `0003`).
+
+**Antrean.** Status penilaian ada di `answer_sheets.grading_status`: `not_graded` → `queued` → `processing` → `graded` / `failed` (kode alasan di `grading_error`). Worker berjalan di dalam proses backend dan mengambil lembar dengan `FOR UPDATE SKIP LOCKED`; lembar yang tertinggal di `processing` saat backend restart dimasukkan ke antrean lagi. Dosen bisa menghentikan penilaian kapan saja (panggilan ke model ikut dibatalkan). Error yang pasti berulang untuk lembar lain (API key ditolak, kredit habis, model tidak ada) menggagalkan seluruh antrean sekaligus.
+
+**Membaca (OCR).** Setiap halaman dikirim terpisah ke model, **tanpa** kunci jawaban, agar model tidak "membaca" jawaban yang benar. Jawaban tertulis yang bersambung ke halaman berikutnya digabung (teks tanpa nomor soal di awal halaman dianggap lanjutan jawaban sebelumnya), teks yang diulang-ulang model dibuang, dan halaman sisa dilewati begitu semua soal sudah terjawab. Jika tidak ada satu pun jawaban terbaca, lembar gagal dengan `NO_ANSWERS_FOUND`, bukan diberi nilai 0.
+
+**Menilai.** Pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai langsung di kode. Isian lain dan uraian dinilai model per kelompok soal: skor 0–1, `similarity` 0–1, dan alasan singkat berbahasa Indonesia (`answers.grading_note`). Teks jawaban mahasiswa diperlakukan sebagai data, bukan instruksi.
+
+**Menyimpan.** Hasil ditulis dalam satu transaksi: teks yang sudah dikoreksi dosen tidak ditimpa, nilai dosen (`lecturer_score`) tidak pernah diubah, dan hasil dibuang jika PDF diganti atau lembar diverifikasi selama model bekerja. Setiap lembar yang diproses dicatat di `grading_runs` (provider, model, jumlah panggilan, token, biaya, durasi, kode error).
+
+Selain lewat aplikasi, pipeline bisa dicoba pada satu PDF tanpa database/S3 dengan `npm run grading:try`. Akurasi OCR antar-model diukur dengan alat terpisah di `ml/` (Python, CER/WER).
 
 ## 5. Struktur repository
 
@@ -117,8 +128,8 @@ SiPinter/
 │       │   ├── (public)/             # Halaman publik (beranda)
 │       │   ├── (auth)/               # login, register (info: akun dibuat admin)
 │       │   └── (dashboard)/          # dashboard, exams, questions, answer-sheets, results
-│       ├── components/               # ui/ (shadcn), layout/ (sidebar), shared/
-│       ├── features/                 # Kode per fitur: auth, exams, questions, answer-sheets, ...
+│       ├── components/               # layout/ (sidebar, Button), shared/, ui/
+│       ├── features/                 # Kode per fitur: auth, exams, answer-sheets, results, settings
 │       ├── config/                   # Konfigurasi situs
 │       └── lib/                      # api-client.ts (satu-satunya pintu ke API), utils
 │
@@ -131,8 +142,10 @@ SiPinter/
 │   │   ├── server.ts                 # Titik masuk: baca env, buat pool DB, listen
 │   │   ├── config/                   # env.ts (validasi env), database.ts (pool, transaksi)
 │   │   ├── middlewares/              # auth, validate, origin-check, error-handler
-│   │   ├── lib/                      # http-error, cookies, rate-limiter, pg-errors, schemas, storage (S3), upload, zip
+│   │   ├── lib/                      # http-error, cookies, rate-limiter, pg-errors, schemas, storage (S3), upload, zip,
+│   │   │                             # secret-box (enkripsi API key), pdf-render (PDF → gambar)
 │   │   ├── modules/                  # Satu folder per domain (lihat bagian 6)
+│   │   ├── scripts/                  # grading-try.ts (uji pipeline AI pada satu PDF)
 │   │   └── db/                       # Runner migrasi & seed, CLI pembuatan user
 │   ├── database/
 │   │   ├── migrations/               # 0001_*.sql, ... (berurutan, tidak diubah setelah diterapkan)
@@ -142,6 +155,7 @@ SiPinter/
 │   ├── tests/                        # Unit + integration test (Vitest, Supertest)
 │   └── postman/                      # Koleksi Postman
 │
+├── ml/                               # Alat evaluasi OCR (Python, CER/WER), terpisah dari aplikasi
 ├── docs/                             # Situs dokumentasi (GitHub Pages / Jekyll)
 ├── .github/workflows/
 │   ├── ci-cd.yml                     # Lint/test/build → push image ke GHCR → deploy ke EC2
@@ -153,7 +167,7 @@ SiPinter/
 └── README.md
 ```
 
-Folder bertanda *(rencana)* belum dibuat. Migrasi SQL berada di dalam `backend/` agar ikut masuk ke image backend dan bisa dijalankan saat deploy.
+Migrasi SQL berada di dalam `backend/` agar ikut masuk ke image backend dan bisa dijalankan saat deploy.
 
 ## 6. Backend (Express.js)
 
@@ -171,6 +185,7 @@ Kode dikelompokkan per domain di `backend/src/modules/`:
 | `questions` | CRUD soal + kunci jawaban + bobot |
 | `answer-key` | Template dan impor kunci jawaban dari CSV |
 | `answer-sheets` | Lembar jawaban, upload PDF/ZIP ke S3, jawaban, nilai, verifikasi |
+| `grading` | Penilaian otomatis: endpoint antrean, worker, render PDF, OCR dan penilaian lewat AI provider (`ai-client.ts`, OpenAI-compatible) |
 | `settings` | Khusus admin: pengaturan AI provider (API key terenkripsi AES-256-GCM lewat `lib/secret-box.ts`) dan tes konektivitas database, S3, AI provider |
 
 File upload: `lib/upload.ts` menulis body `multipart/form-data` ke folder sementara (tidak ditahan di RAM) dan mengecek jenis file dari isinya; `lib/zip.ts` membongkar ZIP dengan batas jumlah dan ukuran (proteksi zip bomb); `lib/storage.ts` adalah antarmuka `FileStorage` dengan implementasi `S3Storage` (produksi dan S3 mock lokal) dan `InMemoryStorage` (test). Upload ke S3 dulu, lalu transaksi database; jika database gagal, object S3 dihapus lagi.
@@ -217,7 +232,19 @@ Format respons dan daftar kode error: [Dokumentasi API › Dasar](api.html#dasar
 - **`features/<nama>/`** berisi komponen, skema, dan tipe khusus fitur tersebut, agar halaman di `app/` tetap tipis.
 - **Rewrite** di `next.config.ts` meneruskan `/api/*` ke Express saat development, sehingga cookie sesi tetap first-party dan CORS tidak diperlukan.
 
-Saat ini halaman login/logout sudah terhubung ke API. Halaman dashboard, ujian, soal, lembar jawaban, dan hasil masih berupa tampilan statis yang belum memanggil API.
+Halaman yang tersedia:
+
+| Halaman | Isi |
+| --- | --- |
+| `/login` | Login dosen/admin (tidak ada pendaftaran mandiri) |
+| `/dashboard` | Ringkasan (masih data contoh statis) |
+| `/exams`, `/exams/[id]`, `/exams/[id]/edit` | Daftar ujian, detail ujian: upload PDF soal, kunci jawaban (CSV), lembar jawaban (PDF/ZIP), kartu "Penilaian otomatis (AI)", daftar mahasiswa dengan status penilaian |
+| `/questions/[examId]` | Soal & kunci jawaban: PDF soal di kiri, kartu soal per tipe di kanan, bisa diedit |
+| `/answer-sheets/[id]` | Penilaian satu mahasiswa: PDF lembar jawaban, jawaban hasil OCR yang bisa dikoreksi, tab per tipe soal dengan alasan AI dan nilai dosen, nilai ulang dengan AI, verifikasi |
+| `/results/[examId]` | Rekapitulasi nilai lembar terverifikasi per tipe soal + unduh CSV |
+| `/settings` | Khusus admin: AI provider dan peta konektivitas |
+
+Skor disimpan API dalam skala 0–100; UI menampilkannya sebagai poin dari total bobot soal. Batas lulus (65% dari total poin) adalah konstanta di frontend.
 
 ## 8. Database (PostgreSQL)
 
@@ -229,8 +256,9 @@ users (dosen/admin) 1 ──< exams 1 ──< questions 1 ──1 answer_keys
          │                  │              └──< answers >── answer_sheets
          │                  └──< answer_sheets >── students
          │                              │
-         │                              └── 1 : 1 ── scores
-         └──< sessions
+         │                              ├── 1 : 1 ── scores
+         │                              └──< grading_runs
+         └──< sessions                   ai_provider_settings (berdiri sendiri)
 ```
 
 | Tabel | Isi | Relasi penting |
@@ -241,9 +269,11 @@ users (dosen/admin) 1 ──< exams 1 ──< questions 1 ──1 answer_keys
 | `exams` | Ujian | milik satu dosen |
 | `questions` | Soal | nomor soal unik per ujian |
 | `answer_keys` | Kunci jawaban + kata kunci | satu per soal |
-| `answer_sheets` | Lembar jawaban satu mahasiswa untuk satu ujian | unik per (ujian, mahasiswa); `file_path` = lokasi PDF |
-| `answers` | Jawaban per soal | unik per (lembar jawaban, soal) |
+| `answer_sheets` | Lembar jawaban satu mahasiswa untuk satu ujian | unik per (ujian, mahasiswa); `file_path` = lokasi PDF; `verification_status`, `grading_status` |
+| `answers` | Jawaban per soal: teks OCR, skor AI, kemiripan, alasan AI, koreksi dan nilai dosen | unik per (lembar jawaban, soal) |
 | `scores` | Nilai akhir 0–100 | satu per lembar jawaban |
+| `grading_runs` | Log setiap lembar yang diproses AI (provider, model, token, biaya, durasi, error) | milik satu lembar jawaban |
+| `ai_provider_settings` | Pengaturan AI provider (API key terenkripsi), satu yang aktif | – |
 
 Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus soal, kunci, lembar jawaban, jawaban, dan nilainya.
 
@@ -258,7 +288,8 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 | `backend/database/migrations/0005_answer_scores_and_corrections.sql` | Skor per jawaban (`answers.score`, 0–1) dan koreksi OCR oleh dosen (`original_answer_text`, `corrected_at`) |
 | `backend/database/migrations/0006_lecturer_scores.sql` | Nilai dosen per jawaban (`lecturer_score`, `lecturer_scored_at`) dan kemiripan semantik dari pipeline (`similarity`) |
 | `backend/database/migrations/0007_ai_provider_settings.sql` | Tabel `ai_provider_settings` (provider, model, base URL, API key terenkripsi, provider aktif) |
-| `backend/database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa, 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
+| `backend/database/migrations/0008_grading.sql` | Antrean penilaian (`grading_status`, `grading_error`, waktu-waktunya), `answers.grading_note`, tabel `grading_runs`, provider `openrouter` |
+| `backend/database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa + NIM `01`–`99` (sama seperti produksi), 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
 
 - Migrasi dijalankan berurutan, masing-masing dalam satu transaksi, dan dicatat di tabel `schema_migrations` beserta checksum. **File migrasi yang sudah diterapkan tidak boleh diubah**; perubahan skema selalu lewat file baru.
 - Seed mengosongkan tabel lalu mengisi ulang data contoh, dan menolak berjalan di produksi atau di AWS RDS.
@@ -277,19 +308,21 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 | Kebocoran error | Error tak terduga hanya `500 INTERNAL_ERROR`; detail hanya di log server |
 | Secret | Tidak di-commit; `backend/.env.example` dan `.env.production.example` hanya berisi placeholder. Secret deploy disimpan di GitHub Actions secrets |
 | Database | User aplikasi least-privilege (`backend/database/scripts/create-app-user.sql`), TLS `verify-full` ke RDS, RDS di subnet privat |
-| AI provider | API key disimpan terenkripsi (AES-256-GCM); base URL ke alamat link-local (metadata EC2) ditolak; isi respons error provider tidak diteruskan ke browser |
+| AI provider | API key disimpan terenkripsi (AES-256-GCM) dan tidak pernah dikirim ke browser; base URL ke alamat link-local (metadata EC2) ditolak; isi respons error provider tidak diteruskan ke browser maupun log (hanya kode seperti `AI_TIMEOUT`); teks di lembar jawaban diperlakukan sebagai data, bukan instruksi (proteksi prompt injection). Catatan: gambar lembar jawaban dikirim ke provider AI pihak ketiga; `GRADING_DENY_DATA_COLLECTION=true` membatasi OpenRouter ke provider yang tidak menyimpan data |
 
 ## 10. Deployment
 
 ```text
                        ┌──────────────────────── EC2 (Docker Compose) ────────────────────────┐
-Internet ─HTTP(S):80──▶│ nginx ─┬─ /      ─▶ frontend (Next.js :3000) ─┐ API_INTERNAL_URL     │
+Internet ─HTTPS:443───▶│ nginx ─┬─ /      ─▶ frontend (Next.js :3000) ─┐ API_INTERNAL_URL     │
                        │        └─ /api/* ─▶ backend  (Express :4000) ◀┘ http://backend:4000  │
                        └──────────────────────────────────┬───────────────────────────────────┘
                                                           ├──▶ AWS RDS (subnet privat, TLS verify-full)
-                                                          └──▶ AWS S3 (IAM role EC2, bucket privat)
+                                                          ├──▶ AWS S3 (IAM role EC2, bucket privat)
+                                                          └──▶ AI provider (OpenRouter, HTTPS keluar)
 ```
 
+- Domain: `sipinter.ilkham.my.id` (satu-satunya origin yang dipakai browser) dan `sipinter-api.ilkham.my.id` (hanya `/api/*`, untuk Postman/curl; sertifikatnya belum diterbitkan). Sertifikat Let's Encrypt.
 - Tiga container terpisah: `nginx`, `frontend`, `backend` (`docker-compose.yml`). Nginx memakai image resmi `nginx:alpine`; konfigurasinya (`nginx/conf.d/`) dan sertifikat Let's Encrypt hanya ada di server, tidak di repository. Hanya Nginx yang membuka port ke luar; frontend dan backend hanya bisa diakses di jaringan internal Docker.
 - **PostgreSQL tidak dijalankan sebagai container di produksi**; memakai AWS RDS. `docker-compose.dev.yml` hanya untuk database lokal saat development.
 - **CI/CD** (`.github/workflows/ci-cd.yml`): setiap push ke branch mana pun dan setiap pull request ke `main` menjalankan lint, typecheck, test (dengan PostgreSQL service), dan build. Setiap push ke `main` juga mem-build image backend dan frontend di GitHub Actions, push ke GitHub Container Registry (`ghcr.io`) dengan tag commit SHA, lalu SSH ke EC2: `docker compose pull`, jalankan migrasi, `docker compose up -d`, lalu reload nginx. Image di-build di GitHub, bukan di EC2, karena build Next.js terlalu berat untuk instance free tier.
@@ -307,10 +340,10 @@ Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
 | 4 | Fondasi API (env, error handling, health check) | Selesai |
 | 5 | Autentikasi & otorisasi | Selesai |
 | 6 | API inti: ujian, soal, kunci jawaban, lembar jawaban, hasil, upload S3 | Selesai |
-| 7 | Fondasi frontend (layout, API client, login) | Sebagian |
-| 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Sebagian (halaman Ujian + upload selesai; penilaian/hasil belum) |
-| – | Penilaian otomatis (backend → AI provider) | Belum (pengaturan provider sudah) |
-| 9 | Integration & end-to-end testing | Belum |
-| 10 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Sebagian (Docker, Nginx, CI/CD sudah; HTTPS dan backup belum) |
+| 7 | Fondasi frontend (layout, API client, login) | Selesai |
+| 8 | Fitur frontend (ujian, soal, penilaian, rekapitulasi, pengaturan) | Selesai, kecuali Dashboard (data contoh statis) dan halaman manajemen akun |
+| 9 | Penilaian otomatis (backend → AI provider: OCR + penilaian) | Selesai untuk provider OpenAI-compatible (OpenRouter, OpenAI, self-hosted); `anthropic`/`gemini` baru bisa diatur |
+| 10 | Testing (unit + integration test di CI untuk setiap push dan PR) | Selesai |
+| 11 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Selesai, kecuali backup database terjadwal |
 
 [Kembali ke beranda](../index.html)
