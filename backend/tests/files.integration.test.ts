@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import yazl from "yazl";
 import { createApp } from "../src/app.js";
 import { InMemoryStorage } from "../src/lib/storage.js";
+import { textPdf } from "./helpers/pdf.js";
 import { createSeededTestDatabase, hasTestDatabase } from "./helpers/test-database.js";
 
 const ORIGIN = "http://localhost:3000";
@@ -12,7 +13,8 @@ const DEV_PASSWORD = "sipinter-dev";
 const BUDI = "budi.santoso@example.com";
 const SITI = "siti.rahmawati@example.com";
 
-const pdf = (text = "answer") => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`);
+// Real one-page PDFs: uploads are opened with pdf.js and damaged files refused.
+const pdf = (text = "answer") => textPdf([text.replace(/[^A-Za-z0-9 ]/g, " ")]);
 
 function makeZip(entries: { name: string; data: Buffer | string }[], { compress = true } = {}): Promise<Buffer> {
   const zip = new yazl.ZipFile();
@@ -321,6 +323,8 @@ describe.skipIf(!hasTestDatabase)("exam codes, answer keys and file uploads (int
       expect(res.body.data).toEqual({
         uploaded: [{ answer_sheet_id: expect.any(Number), student_id: "07", filename: "SatuPDF2026_07.PDF", replaced: false }],
         skipped: [],
+        // No active AI provider in tests, so nothing is queued automatically.
+        grading_queued: 0,
       });
 
       const list = await get(`/api/exams/${examId}/answer-sheets`);
@@ -348,6 +352,9 @@ describe.skipIf(!hasTestDatabase)("exam codes, answer keys and file uploads (int
         [{ data: pdf(), name: "cekpdf2026.zip" }, 422, "INVALID_FILENAME"],
         [{ data: pdf(), name: "cekpdf2026_7.pdf" }, 422, "UNKNOWN_STUDENT"],
         [{ data: "not a pdf", name: "cekpdf2026_07.pdf" }, 415, "UNSUPPORTED_FILE_TYPE"],
+        // Starts like a PDF but cannot be opened.
+        [{ data: "%PDF-1.4\nrusak\n%%EOF\n", name: "cekpdf2026_07.pdf" }, 422, "INVALID_PDF"],
+        [{ data: pdf(), name: "99999.pdf" }, 422, "UNKNOWN_STUDENT"],
         [{ data: Buffer.concat([pdf(), Buffer.alloc(4096)]), name: "cekpdf2026_07.pdf" }, 413, "FILE_TOO_LARGE"],
       ];
       for (const [file, status, code] of cases) {
@@ -468,7 +475,7 @@ describe.skipIf(!hasTestDatabase)("exam codes, answer keys and file uploads (int
       const bomb = await makeZip(
         Array.from({ length: 20 }, (_, i) => ({
           name: `zipjelek2026_${String(i + 1).padStart(2, "0")}.pdf`,
-          data: Buffer.concat([pdf(), Buffer.alloc(1900, 32)]),
+          data: Buffer.concat([pdf(), Buffer.alloc(1400, 32)]),
         })),
       );
       expect((await upload("post", path, { data: bomb, name: "zipjelek2026.zip" })).body.error.code).toBe("ZIP_TOO_LARGE");

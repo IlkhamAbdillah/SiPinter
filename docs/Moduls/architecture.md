@@ -60,7 +60,7 @@ Prinsip utama:
 
 | Komponen | Teknologi | Tanggung jawab | Status |
 | --- | --- | --- | --- |
-| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, menjalankan dan memantau penilaian AI, meninjau hasil koreksi | **Sudah** (login/logout, Ujian dengan upload dan penilaian AI, Soal & Kunci Jawaban, Penilaian dengan koreksi OCR, nilai dosen dan nilai ulang AI, Rekapitulasi + unduh CSV, Pengaturan admin); Dashboard masih data contoh statis |
+| **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, menjalankan dan memantau penilaian AI, meninjau hasil koreksi | **Sudah** (login/logout, Ujian dengan upload dan penilaian AI, Soal & Kunci Jawaban, Penilaian dengan koreksi OCR, nilai dosen dan nilai ulang AI, Rekapitulasi + verifikasi massal + unduh CSV/Excel, Dashboard, Kelola Akun, Data Mahasiswa, Pengaturan admin) |
 | **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, antrean dan worker penilaian | **Sudah** (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil, pengaturan, penilaian otomatis) |
 | **AI provider** | Model vision-language lewat API: OpenRouter, OpenAI, lokal (Ollama/vLLM, OpenAI-compatible); Claude dan Gemini baru bisa diatur, belum dipakai menilai | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | **Sudah** (pengaturan di halaman Pengaturan, tombol "Penilaian otomatis" di halaman ujian) |
 | **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (gambar halaman untuk AI dibuat di memori, tidak disimpan) | Sudah |
@@ -104,9 +104,11 @@ PDF (dari S3) ─▶ PDF → gambar ─▶ AI provider (model vision-language) �
 
 Tipe soal diambil dari `question_type` di database: `multiple_choice`, `short_answer`, atau `essay` (dijaga `CHECK` constraint di migrasi `0003`).
 
+**Masuk antrean.** Lembar yang baru diunggah langsung diantrekan jika penilaian bisa berjalan (provider aktif dan kunci jawaban lengkap); dosen juga bisa mengantrekan lembar yang dicentang. Setelah dosen mengoreksi teks isian/uraian, lembar diantrekan dengan mode **tanpa OCR** (`answer_sheets.grading_skip_ocr`): PDF tidak dibaca lagi, hanya jawaban yang kehilangan skor yang dinilai ulang dari teks koreksi.
+
 **Antrean.** Status penilaian ada di `answer_sheets.grading_status`: `not_graded` → `queued` → `processing` → `graded` / `failed` (kode alasan di `grading_error`). Worker berjalan di dalam proses backend dan mengambil lembar dengan `FOR UPDATE SKIP LOCKED`; lembar yang tertinggal di `processing` saat backend restart dimasukkan ke antrean lagi. Dosen bisa menghentikan penilaian kapan saja (panggilan ke model ikut dibatalkan). Error yang pasti berulang untuk lembar lain (API key ditolak, kredit habis, model tidak ada) menggagalkan seluruh antrean sekaligus.
 
-**Membaca (OCR).** Setiap halaman dikirim terpisah ke model, **tanpa** kunci jawaban, agar model tidak "membaca" jawaban yang benar. Jawaban tertulis yang bersambung ke halaman berikutnya digabung (teks tanpa nomor soal di awal halaman dianggap lanjutan jawaban sebelumnya), teks yang diulang-ulang model dibuang, dan halaman sisa dilewati begitu semua soal sudah terjawab. Jika tidak ada satu pun jawaban terbaca, lembar gagal dengan `NO_ANSWERS_FOUND`, bukan diberi nilai 0.
+**Membaca (OCR).** Setiap halaman dikirim terpisah ke model, **tanpa** kunci jawaban, agar model tidak "membaca" jawaban yang benar. Jawaban tertulis yang bersambung ke halaman berikutnya digabung (teks tanpa nomor soal di awal halaman dianggap lanjutan jawaban sebelumnya), teks yang diulang-ulang model dibuang, dan halaman sisa dilewati begitu semua soal sudah terjawab. Jawaban boleh tulisan tangan maupun diketik. Model juga memberi keyakinan per jawaban (`answers.ocr_confidence`, 0–1); jawaban kosong atau berkeyakinan di bawah 0,7 ditandai **perlu ditinjau** di halaman Penilaian sampai dosen mengonfirmasi (`confirmed_at`), mengoreksi, atau menilainya. Jika tidak ada satu pun jawaban terbaca, lembar gagal dengan `NO_ANSWERS_FOUND`, bukan diberi nilai 0.
 
 **Menilai.** Pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai langsung di kode. Isian lain dan uraian dinilai model per kelompok soal: skor 0–1, `similarity` 0–1, dan alasan singkat berbahasa Indonesia (`answers.grading_note`). Teks jawaban mahasiswa diperlakukan sebagai data, bukan instruksi.
 
@@ -237,11 +239,12 @@ Halaman yang tersedia:
 | Halaman | Isi |
 | --- | --- |
 | `/login` | Login dosen/admin (tidak ada pendaftaran mandiri) |
-| `/dashboard` | Ringkasan (masih data contoh statis) |
-| `/exams`, `/exams/[id]`, `/exams/[id]/edit` | Daftar ujian, detail ujian: upload PDF soal, kunci jawaban (CSV), lembar jawaban (PDF/ZIP), kartu "Penilaian otomatis (AI)", daftar mahasiswa dengan status penilaian |
+| `/dashboard` | Ringkasan dari data ujian (jumlah ujian, lembar, yang sudah/belum dinilai, ujian terbaru, progres per ujian); kosong: "Belum ada ujian" + tombol buat ujian |
+| `/exams`, `/exams/[id]`, `/exams/[id]/edit` | Daftar ujian (admin melihat nama dosennya), detail ujian: upload PDF soal, kunci jawaban (CSV atau ekstrak dari PDF soal dengan AI lalu diperiksa), lembar jawaban (beberapa PDF/ZIP sekaligus dengan progres per file), kartu "Penilaian otomatis (AI)", daftar mahasiswa dengan status penilaian |
 | `/questions/[examId]` | Soal & kunci jawaban: PDF soal di kiri, kartu soal per tipe di kanan, bisa diedit |
-| `/answer-sheets/[id]` | Penilaian satu mahasiswa: PDF lembar jawaban, jawaban hasil OCR yang bisa dikoreksi, tab per tipe soal dengan alasan AI dan nilai dosen, nilai ulang dengan AI, verifikasi |
-| `/results/[examId]` | Rekapitulasi nilai lembar terverifikasi per tipe soal + unduh CSV |
+| `/answer-sheets/[id]` | Penilaian satu mahasiswa: PDF lembar jawaban, jawaban hasil OCR yang bisa dikoreksi (keyakinan OCR, filter "Perlu ditinjau", "Konfirmasi semua"), tab per tipe soal dengan alasan AI dan nilai dosen + catatan wajib, nilai ulang dengan AI, verifikasi |
+| `/results/[examId]` | Rekapitulasi nilai lembar terverifikasi per tipe soal, filter status, verifikasi massal, unduh CSV dan Excel (poin per soal) |
+| `/users`, `/students` | Khusus admin: Kelola Akun (daftar + tambah akun dosen/admin) dan Data Mahasiswa (daftar, cari, tambah) |
 | `/settings` | Khusus admin: AI provider dan peta konektivitas |
 
 Skor disimpan API dalam skala 0–100; UI menampilkannya sebagai poin dari total bobot soal. Batas lulus (65% dari total poin) adalah konstanta di frontend.
@@ -289,6 +292,7 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 | `backend/database/migrations/0006_lecturer_scores.sql` | Nilai dosen per jawaban (`lecturer_score`, `lecturer_scored_at`) dan kemiripan semantik dari pipeline (`similarity`) |
 | `backend/database/migrations/0007_ai_provider_settings.sql` | Tabel `ai_provider_settings` (provider, model, base URL, API key terenkripsi, provider aktif) |
 | `backend/database/migrations/0008_grading.sql` | Antrean penilaian (`grading_status`, `grading_error`, waktu-waktunya), `answers.grading_note`, tabel `grading_runs`, provider `openrouter` |
+| `backend/database/migrations/0009_review_and_confidence.sql` | `answers.ocr_confidence`, `confirmed_at`, `lecturer_note`, dan `answer_sheets.grading_skip_ocr` (nilai ulang dari teks koreksi tanpa OCR) |
 | `backend/database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa + NIM `01`–`99` (sama seperti produksi), 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
 
 - Migrasi dijalankan berurutan, masing-masing dalam satu transaksi, dan dicatat di tabel `schema_migrations` beserta checksum. **File migrasi yang sudah diterapkan tidak boleh diubah**; perubahan skema selalu lewat file baru.
@@ -341,7 +345,7 @@ Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
 | 5 | Autentikasi & otorisasi | Selesai |
 | 6 | API inti: ujian, soal, kunci jawaban, lembar jawaban, hasil, upload S3 | Selesai |
 | 7 | Fondasi frontend (layout, API client, login) | Selesai |
-| 8 | Fitur frontend (ujian, soal, penilaian, rekapitulasi, pengaturan) | Selesai, kecuali Dashboard (data contoh statis) dan halaman manajemen akun |
+| 8 | Fitur frontend (ujian, soal, penilaian, rekapitulasi, pengaturan) | Selesai |
 | 9 | Penilaian otomatis (backend → AI provider: OCR + penilaian) | Selesai untuk provider OpenAI-compatible (OpenRouter, OpenAI, self-hosted); `anthropic`/`gemini` baru bisa diatur |
 | 10 | Testing (unit + integration test di CI untuk setiap push dan PR) | Selesai |
 | 11 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Selesai, kecuali backup database terjadwal |

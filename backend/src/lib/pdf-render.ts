@@ -1,4 +1,5 @@
 import { createCanvas } from "@napi-rs/canvas";
+import { readFile } from "node:fs/promises";
 import { getDocument, type PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 type RenderParameters = Parameters<PDFPageProxy["render"]>[0];
@@ -101,6 +102,27 @@ export async function renderPdfPages(pdf: Uint8Array, options: RenderOptions = {
       }
     }
     return pages;
+  } finally {
+    await task.destroy();
+  }
+}
+
+/**
+ * True when pdf.js can open the file and read its page tree. Used at upload time, so a damaged
+ * PDF that merely starts with `%PDF-` is refused at once instead of failing later in grading.
+ */
+export async function isReadablePdf(filePath: string): Promise<boolean> {
+  const task = getDocument({ data: new Uint8Array(await readFile(filePath)), useSystemFonts: false, verbosity: 0 });
+  try {
+    const document = await task.promise;
+    if (document.numPages < 1) return false;
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+      const page = await document.getPage(pageNumber);
+      page.cleanup();
+    }
+    return true;
+  } catch {
+    return false;
   } finally {
     await task.destroy();
   }

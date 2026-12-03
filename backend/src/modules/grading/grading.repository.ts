@@ -64,7 +64,8 @@ export async function enqueueSheets(
 ): Promise<number> {
   const { rowCount } = await db.query(
     `UPDATE answer_sheets
-        SET grading_status = 'queued', grading_error = NULL, grading_requested_at = now(), grading_attempts = 0
+        SET grading_status = 'queued', grading_error = NULL, grading_requested_at = now(), grading_attempts = 0,
+            grading_skip_ocr = false
       WHERE answer_sheet_id IN (
         SELECT s.answer_sheet_id FROM answer_sheets s
          WHERE s.exam_id = $1 AND ${regrade ? CAN_REGRADE : NEEDS_GRADING}
@@ -102,6 +103,8 @@ export type GradingJob = {
   /** Changes when the PDF is replaced; the result of an older file is thrown away. */
   file_uploaded_at: string;
   grading_attempts: number;
+  /** Grade the stored answer texts again (after a lecturer correction) instead of reading the PDF. */
+  grading_skip_ocr: boolean;
 };
 
 /** Takes the oldest queued sheet; concurrent workers never get the same one. */
@@ -115,7 +118,8 @@ export async function claimNextJob(db: Queryable): Promise<GradingJob | undefine
          ORDER BY grading_requested_at, answer_sheet_id
          LIMIT 1
          FOR UPDATE SKIP LOCKED)
-      RETURNING answer_sheet_id, exam_id, student_id, file_path, file_uploaded_at::text, grading_attempts`,
+      RETURNING answer_sheet_id, exam_id, student_id, file_path, file_uploaded_at::text, grading_attempts,
+                grading_skip_ocr`,
   );
   return rows[0];
 }
@@ -208,22 +212,67 @@ export type AnswerWrite = {
   score: number | null;
   similarity: number | null;
   note: string | null;
+  /** OCR confidence (0–1 or null); undefined keeps the stored one. */
+  confidence?: number | null;
 };
 
 /** Writes the pipeline's text and score. Never touches lecturer_score or a corrected text. */
+/**
+ * Stores one graded answer. With `confidence` undefined (grading stored texts again) the OCR
+ * confidence and the lecturer's confirmation stay; a new OCR text resets the confirmation.
+ */
 export async function writeAnswer(db: Queryable, sheetId: number, answer: AnswerWrite): Promise<void> {
+  const fromOcr = answer.confidence !== undefined;
   await db.query(
-    `INSERT INTO answers (answer_sheet_id, question_id, student_answer_text, score, similarity, grading_note)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO answers (answer_sheet_id, question_id, student_answer_text, score, similarity, grading_note, ocr_confidence)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (answer_sheet_id, question_id) DO UPDATE
         SET student_answer_text = CASE WHEN answers.corrected_at IS NULL
                                        THEN EXCLUDED.student_answer_text
                                        ELSE answers.student_answer_text END,
             score = EXCLUDED.score,
             similarity = EXCLUDED.similarity,
-            grading_note = EXCLUDED.grading_note`,
-    [sheetId, answer.question_id, answer.text, answer.score, answer.similarity, answer.note],
+            grading_note = EXCLUDED.grading_note,
+            ocr_confidence = CASE WHEN $8 THEN EXCLUDED.ocr_confidence ELSE answers.ocr_confidence END,
+            confirmed_at = CASE WHEN $8 AND answers.corrected_at IS NULL
+                                     AND answers.student_answer_text IS DISTINCT FROM EXCLUDED.student_answer_text
+                                THEN NULL ELSE answers.confirmed_at END`,
+    [sheetId, answer.question_id, answer.text, answer.score, answer.similarity, answer.note, answer.confidence ?? null, fromOcr],
   );
+}
+
+export type StoredAnswer = {
+  question_id: number;
+  student_answer_text: string | null;
+  score: number | null;
+  lecturer_score: number | null;
+};
+
+/** The sheet's saved answers, for grading them again without reading the PDF. */
+export async function listStoredAnswers(db: Queryable, sheetId: number): Promise<StoredAnswer[]> {
+  const { rows } = await db.query<StoredAnswer>(
+    `SELECT question_id, student_answer_text, score, lecturer_score
+       FROM answers WHERE answer_sheet_id = $1`,
+    [sheetId],
+  );
+  return rows;
+}
+
+/**
+ * Queues one graded sheet to grade its answers that lost their score (after a text correction),
+ * from the stored texts. A sheet already waiting or being graded is left alone: that run reads
+ * the corrected text anyway.
+ */
+export async function queueAnswerRegrade(db: Queryable, sheetId: number): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE answer_sheets
+        SET grading_status = 'queued', grading_error = NULL, grading_requested_at = now(), grading_attempts = 0,
+            grading_skip_ocr = true
+      WHERE answer_sheet_id = $1 AND file_path IS NOT NULL AND verification_status = 'pending'
+        AND grading_status NOT IN ('queued', 'processing')`,
+    [sheetId],
+  );
+  return rowCount === 1;
 }
 
 export async function finishJob(

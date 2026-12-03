@@ -37,7 +37,7 @@ export function ResultsActions({ examName, columns, rows }: { examName: string; 
   return (
     <span className="text-xs">
       <Button onClick={download} disabled={rows.length === 0} className="h-10 rounded-xl px-4">
-        Unduh hasil
+        Unduh CSV
       </Button>
     </span>
   );

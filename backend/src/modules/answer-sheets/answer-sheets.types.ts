@@ -33,6 +33,9 @@ export type AnswerSheetSummary = {
   graded_at: string | null;
 };
 
+/** OCR confidence below this marks an answer as needing the lecturer's review. */
+export const REVIEW_CONFIDENCE = 0.7;
+
 export type SheetAnswer = {
   question_id: number;
   question_number: number;
@@ -56,6 +59,14 @@ export type SheetAnswer = {
   corrected_at: string | null;
   /** The pipeline's short reason for `score` (Indonesian); null when ungraded. */
   grading_note: string | null;
+  /** The lecturer's reason for `lecturer_score`. */
+  lecturer_note: string | null;
+  /** How sure the model was of the OCR text (0–1); null when it did not say or the sheet is ungraded. */
+  ocr_confidence: number | null;
+  /** When the lecturer confirmed the OCR text as correct. */
+  confirmed_at: string | null;
+  /** Blank or low-confidence answer of a graded sheet that the lecturer has not reviewed yet. */
+  needs_review: boolean;
 };
 
 export type AnswerSheetDetail = AnswerSheetSummary & {

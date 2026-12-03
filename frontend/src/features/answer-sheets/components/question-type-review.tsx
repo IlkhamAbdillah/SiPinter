@@ -22,6 +22,9 @@ import { extendedColor } from "@/utils/extendedColor";
 import { Check } from "lucide-react";
 import { InfoTip } from "./info-tip";
 
+export type UnsavedScore = { points: number | null; note: string };
+export type UnsavedScoreHandler = (questionId: number, score: UnsavedScore | undefined) => void;
+
 export function formatScore(score: number): string {
   return String(Number(score.toFixed(2)));
 }
@@ -45,8 +48,8 @@ export function QuestionTypeReview({
   type: QuestionType;
   answers: SheetAnswer[];
   locked: boolean;
-  /** A typed score not saved yet (points, null = clear), or undefined once it matches what is saved. */
-  onUnsavedChange?: (questionId: number, points: number | null | undefined) => void;
+  /** A typed score not saved yet (points, null = clear) with its note, or undefined once it matches what is saved. */
+  onUnsavedChange?: UnsavedScoreHandler;
 }) {
   if (type === "multiple_choice") {
     return (
@@ -212,7 +215,7 @@ function ScoredQuestion({
   sheetId: number;
   answer: SheetAnswer;
   locked: boolean;
-  onUnsavedChange?: (questionId: number, points: number | null | undefined) => void;
+  onUnsavedChange?: UnsavedScoreHandler;
 }) {
   const router = useRouter();
   const lecturerPoints =
@@ -227,6 +230,9 @@ function ScoredQuestion({
   );
   const [saving, setSaving] = useState(false);
   const initialText = initial === null ? "" : formatScore(initial);
+  const savedNote = answer.lecturer_note ?? "";
+  const [note, setNote] = useState(savedNote);
+  const noteChanged = note.trim() !== savedNote.trim();
 
   // Tell the page about a typed but unsaved score, so verifying saves it too.
   useEffect(() => {
@@ -234,10 +240,12 @@ function ScoredQuestion({
     const id = answer.question_id;
     onUnsavedChange(
       id,
-      value === initialText ? undefined : value === "" ? null : Math.round(Number(value) * 100) / 100,
+      value === initialText && !noteChanged
+        ? undefined
+        : { points: value === "" ? null : Math.round(Number(value) * 100) / 100, note: note.trim() },
     );
     return () => onUnsavedChange(id, undefined);
-  }, [value, initialText, answer.question_id, onUnsavedChange]);
+  }, [value, initialText, note, noteChanged, answer.question_id, onUnsavedChange]);
   const [error, setError] = useState<string | null>(null);
 
   const inputId = `teacher-score-${answer.question_id}`;
@@ -246,8 +254,11 @@ function ScoredQuestion({
   const confirmed =
     lecturerPoints !== null &&
     value !== "" &&
-    Number(value) === Number(formatScore(lecturerPoints));
+    Number(value) === Number(formatScore(lecturerPoints)) &&
+    !noteChanged;
   const clearing = value === "" && lecturerPoints !== null;
+  // The API requires a reason for every score the lecturer sets.
+  const needsNote = value !== "" && note.trim() === "";
 
   function change(next: string) {
     if (
@@ -262,12 +273,17 @@ function ScoredQuestion({
 
   async function confirm() {
     setError(null);
+    if (needsNote) {
+      setError("Isi catatan alasan nilai sebelum menyimpan.");
+      return;
+    }
     setSaving(true);
     try {
       await apiClient.put(
         `/api/answer-sheets/${sheetId}/answers/${answer.question_id}/score`,
         {
           points: value === "" ? null : Math.round(Number(value) * 100) / 100,
+          ...(value !== "" && { note: note.trim() }),
         },
       );
       router.refresh();
@@ -357,6 +373,41 @@ function ScoredQuestion({
               Belum dianalisis oleh sistem.
             </p>
           )}
+          {answer.grading_note && (
+            <p
+              className="mt-3 rounded-lg border px-3 py-2 font-inter-regular text-[11px] leading-4"
+              style={{
+                borderColor: extendedColor.border.default,
+                backgroundColor: extendedColor.surface.default,
+                color: extendedColor.text.primary,
+              }}
+            >
+              <span className="font-inter-bold">Alasan AI: </span>
+              {answer.grading_note}
+            </p>
+          )}
+          <label
+            htmlFor={`${inputId}-note`}
+            className="mt-3 block font-inter-bold text-[11px]"
+            style={{ color: extendedColor.text.primary }}
+          >
+            Catatan alasan nilai dosen{value !== "" && " (wajib)"}
+          </label>
+          <textarea
+            id={`${inputId}-note`}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            disabled={locked || saving}
+            maxLength={1000}
+            rows={2}
+            placeholder="Contoh: konsep benar tetapi contoh kurang tepat"
+            className="mt-1 w-full resize-y rounded-lg border px-3 py-2 font-inter-regular text-xs leading-5 outline-none disabled:opacity-60"
+            style={{
+              backgroundColor: extendedColor.surface.default,
+              borderColor: needsNote ? extendedColor.status.error : extendedColor.border.default,
+              color: extendedColor.text.primary,
+            }}
+          />
         </div>
 
         <div
@@ -397,8 +448,9 @@ function ScoredQuestion({
                 type="button"
                 onClick={confirm}
                 disabled={
-                  locked || saving || (value === "" && lecturerPoints === null)
+                  locked || saving || (value === "" && lecturerPoints === null) || needsNote
                 }
+                title={needsNote ? "Isi catatan alasan nilai dulu" : undefined}
                 className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 font-inter-bold shadow-sm transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
                 style={{ color: extendedColor.surface.accent }}
               >

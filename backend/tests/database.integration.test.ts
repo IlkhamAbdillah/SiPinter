@@ -30,6 +30,7 @@ describe.skipIf(!hasTestDatabase)("database migrations and seeds (integration)",
       "0006_lecturer_scores.sql",
       "0007_ai_provider_settings.sql",
       "0008_grading.sql",
+      "0009_review_and_confidence.sql",
     ]);
     expect(await runMigrations(pool)).toEqual([]);
 

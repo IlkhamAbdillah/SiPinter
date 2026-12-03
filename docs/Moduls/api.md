@@ -117,6 +117,7 @@ Tidak perlu login.
 | --- | --- |
 | `GET /api/health` | `200 { "data": { "status": "ok" } }`: proses API hidup (tidak menyentuh database) |
 | `GET /api/health/db` | `200 { "data": { "status": "ok", "database": "up" } }`, atau `503 DATABASE_UNAVAILABLE` |
+| `GET /api/health/ai` | `200 { "data": { "status": "ok", "ai_provider": "up", "provider": "openrouter" } }`: provider AI aktif bisa dihubungi (daftar model, tanpa token). `503 AI_PROVIDER_NOT_CONFIGURED` jika belum ada provider aktif, `503 AI_PROVIDER_UNAVAILABLE` jika provider gagal dihubungi. Hasil di-cache 60 detik |
 
 ---
 
@@ -153,6 +154,16 @@ Perlu login. Daftar mahasiswa (tanpa email), urut NIM. Dipakai untuk memilih pem
   ]
 }
 ```
+
+### `POST /api/students`
+
+Hanya admin (dosen mendapat `403 FORBIDDEN`). Menambah satu mahasiswa (halaman **Data Mahasiswa**).
+
+```json
+{ "student_id": "250001", "name": "Mahasiswa Baru", "email": "opsional@example.com", "study_program": "Informatika", "enrollment_year": 2025 }
+```
+
+`student_id` (NIM) hanya huruf dan angka, maks. 30 karakter, karena dipakai di nama file lembar jawaban. `email`, `study_program`, `enrollment_year` opsional. `201` → mahasiswa baru (tanpa email). `409 STUDENT_EXISTS` jika NIM sudah ada.
 
 ---
 
@@ -272,6 +283,16 @@ Cara utama mengisi soal: dosen mengunduh template, mengisinya di Excel, lalu men
 | --- | --- | --- |
 | `GET /api/exams/:examId/answer-key/template` | – | `200` file `text/csv` (`<kode>_kunci.csv`), **bukan JSON** |
 | `POST /api/exams/:examId/answer-key` | `multipart/form-data`, field `file` (CSV, maks. 1 MB) | `201` ringkasan + daftar soal |
+| `POST /api/exams/:examId/answer-key/extract` | – | `200` pratinjau (tidak disimpan) |
+| `POST /api/exams/:examId/answer-key/rows` | `{ "rows": [ { "nomor", "tipe", "pertanyaan", "kunci_jawaban", "bobot", "kata_kunci" } ] }` | `201` ringkasan + daftar soal |
+
+**Ekstrak dari PDF soal**: `extract` membaca PDF soal ujian (maks. 20 halaman) dengan provider AI aktif, halaman per halaman, dan mengembalikan soal yang ditemukan dalam kolom yang sama dengan CSV (semua nilai string). Kunci jawaban hanya diisi jika tertulis di PDF; bobot `1` jika tidak tertulis. Soal dengan tipe yang tidak dicentang di ujian dilewati (nomornya di `skipped_types`). Tidak ada yang disimpan:
+
+```json
+{ "data": { "pages_read": 2, "skipped_types": [], "rows": [ { "nomor": "1", "tipe": "pilgan", "pertanyaan": "Ibu kota Indonesia?\nA. Bandung\nB. Jakarta", "kunci_jawaban": "B", "bobot": "1", "kata_kunci": "" } ] } }
+```
+
+Dosen memeriksa dan melengkapi baris di halaman ujian, lalu menyimpannya lewat `rows`, yang memakai **validasi dan aturan yang sama** dengan upload CSV (semua baris atau tidak sama sekali; `row` di `details.errors` = urutan baris mulai 1). Error `extract`: `409 QUESTION_PAPER_MISSING`, `409 AI_PROVIDER_*`, `422 INVALID_PDF`, `502 EXTRACTION_FAILED` (`details.reason` = kode error AI). Permintaan ini menunggu AI selesai (bisa puluhan detik).
 
 Template hanya berisi header (UTF-8 dengan BOM, pemisah `;`):
 
@@ -374,14 +395,17 @@ Objek ringkasan lembar jawaban:
 | `GET /api/exams/:examId/answer-sheets` | – | `200` array ringkasan | Sekaligus rekap hasil ujian. Urut NIM |
 | `POST /api/exams/:examId/answer-sheets` | `{ "student_id": "240004" }` | `201` ringkasan | Mendaftarkan lembar tanpa file. Status awal `pending`, `score` `null` |
 | `POST /api/exams/:examId/answer-sheets/upload` | `multipart/form-data` | `201`/`200` laporan | Lihat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip) |
+| `POST /api/exams/:examId/answer-sheets/verify` | `{ "sheet_ids": [8, 9] }` | `200 { "verified": [8, 9] }` | Verifikasi massal, **semua atau tidak sama sekali**. Jika ada lembar yang tidak bisa diverifikasi (bukan milik ujian ini, belum dinilai, sedang dinilai AI), tidak ada yang diubah: `409 SHEETS_NOT_VERIFIABLE` dengan `details` = `[{ "answer_sheet_id", "student_id", "reason" }]` (`reason`: `ANSWER_SHEET_NOT_FOUND`, `ANSWER_SHEET_NOT_GRADED`, `GRADING_IN_PROGRESS`). Lembar yang sudah `verified` dihitung berhasil |
+| `GET /api/exams/:examId/answer-sheets/export.xlsx` | – | `200` file `.xlsx`, **bukan JSON** | Rekap Excel: satu baris per mahasiswa dengan poin tiap soal, poin per tipe soal, total poin, nilai 0–100, dan status (Belum dinilai / Menunggu verifikasi / Lulus / Belum lulus, batas lulus 65%) |
 | `GET /api/answer-sheets/:sheetId` | – | `200` detail | Lihat di bawah |
 | `GET /api/answer-sheets/:sheetId/file` | – | `302` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF-nya |
 | `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai. Saat diverifikasi, skor sistem setiap isian/uraian yang belum punya nilai dosen disimpan sebagai `lecturer_score` (nilai akhir tidak berubah) |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ "student_answer_text": "..." }` | `200` detail | Koreksi teks jawaban hasil OCR. Lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr) |
-| `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ "points": 4.5 }` | `200` detail | Nilai dosen untuk satu soal. Lihat [nilai dosen](#nilai-dosen-per-soal) |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ "points": 4.5, "note": "..." }` | `200` detail | Nilai dosen untuk satu soal. Lihat [nilai dosen](#nilai-dosen-per-soal) |
+| `POST /api/answer-sheets/:sheetId/answers/confirm` | – | `200` detail | **Konfirmasi semua**: dosen menyatakan semua teks hasil OCR sudah diperiksa dan benar (`confirmed_at` diisi). Nilai tidak berubah; jawaban tidak lagi `needs_review`. Lembar `verified` ditolak `409 ANSWER_SHEET_VERIFIED` |
 | `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban, nilai, dan PDF-nya di S3 |
 
-Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian beserta bobot (`points`) dan kunci jawabannya (`correct_answer`, `null` jika belum ada); untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`. `score` per jawaban adalah bagian dari bobot soal yang diberikan pipeline (0–1, mis. `0.8` dari bobot 5 = 4 poin), `null` jika belum dinilai. `similarity` adalah kemiripan semantik dengan kunci jawaban dari pipeline (0–1, untuk isian dan uraian). `lecturer_score` adalah nilai dosen dalam bentuk yang sama (0–1) dan menggantikan `score` saat dihitung; `lecturer_scored_at` waktu nilai itu ditetapkan. `original_answer_text` berisi teks OCR sebelum koreksi pertama dosen dan `corrected_at` waktu koreksi terakhir (keduanya `null` jika belum pernah dikoreksi). `grading_note` adalah alasan singkat skor sistem dari pipeline (bahasa Indonesia), `null` sebelum dinilai atau setelah teksnya dikoreksi.
+Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian beserta bobot (`points`) dan kunci jawabannya (`correct_answer`, `null` jika belum ada); untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`. `score` per jawaban adalah bagian dari bobot soal yang diberikan pipeline (0–1, mis. `0.8` dari bobot 5 = 4 poin), `null` jika belum dinilai. `similarity` adalah kemiripan semantik dengan kunci jawaban dari pipeline (0–1, untuk isian dan uraian). `lecturer_score` adalah nilai dosen dalam bentuk yang sama (0–1) dan menggantikan `score` saat dihitung; `lecturer_scored_at` waktu nilai itu ditetapkan. `original_answer_text` berisi teks OCR sebelum koreksi pertama dosen dan `corrected_at` waktu koreksi terakhir (keduanya `null` jika belum pernah dikoreksi). `grading_note` adalah alasan singkat skor sistem dari pipeline (bahasa Indonesia), `null` sebelum dinilai atau setelah teksnya dikoreksi. `lecturer_note` adalah alasan nilai dosen. `ocr_confidence` adalah keyakinan AI bahwa teks OCR persis sama dengan tulisan mahasiswa (0–1, `null` jika model tidak memberikannya). `confirmed_at` diisi oleh **Konfirmasi semua**. `needs_review` bernilai `true` untuk jawaban lembar yang sudah dinilai yang **kosong/tidak terbaca atau `ocr_confidence` < 0,7**, selama belum dikonfirmasi, dikoreksi, atau diberi nilai dosen (badge "Perlu ditinjau" di halaman Penilaian).
 
 ```json
 {
@@ -413,7 +437,11 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
         "lecturer_scored_at": null,
         "original_answer_text": null,
         "corrected_at": null,
-        "grading_note": null
+        "grading_note": null,
+        "lecturer_note": null,
+        "ocr_confidence": 0.92,
+        "confirmed_at": null,
+        "needs_review": false
       }
     ]
   }
@@ -424,18 +452,18 @@ Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `404 ANSWER_SHEET_FIL
 
 ### Koreksi jawaban hasil OCR
 
-`PUT /api/answer-sheets/:sheetId/answers/:questionId` dengan body `{ "student_answer_text": "..." }` (maks. 20.000 karakter; teks kosong berarti soal tidak dijawab). Dipakai dosen di halaman penilaian ketika OCR salah membaca jawaban.
+`PUT /api/answer-sheets/:sheetId/answers/:questionId` dengan body `{ "student_answer_text": "..." }` (1–10.000 karakter setelah spasi di awal/akhir dibuang; teks kosong atau lebih panjang ditolak `400 VALIDATION_ERROR`. Untuk soal yang memang tidak dijawab, beri [nilai dosen](#nilai-dosen-per-soal) 0). Dipakai dosen di halaman penilaian ketika OCR salah membaca jawaban.
 
 - Jika baris jawaban belum ada (OCR tidak menemukan jawaban), baris baru dibuat.
 - Teks dari pipeline disimpan di `original_answer_text` pada koreksi pertama; koreksi berikutnya tidak menimpanya.
-- Skor sistem, kemiripan, alasan AI, dan nilai dosen untuk jawaban itu dihapus, karena dihitung dari teks yang salah. **Tidak perlu AI lagi**: pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci langsung dinilai ulang di kode dan nilai akhir lembar dihitung ulang; jawaban lain (isian/uraian) menunggu [nilai dosen](#nilai-dosen-per-soal), dan selama itu nilai akhir lembar `null`. Skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
+- Skor sistem, kemiripan, alasan AI, dan nilai dosen untuk jawaban itu dihapus, karena dihitung dari teks yang salah. Pilihan ganda dan isian yang sama persis dengan kunci langsung dinilai ulang **di kode** dan nilai akhir lembar dihitung ulang. Jawaban lain (isian/uraian) **dinilai ulang oleh AI dari teks koreksi** jika penilaian bisa berjalan (provider aktif dan kunci lengkap): lembar masuk antrean dengan mode *tanpa OCR* (PDF tidak dibaca lagi, hanya jawaban yang belum punya skor yang dikirim ke model). Jika AI belum aktif, jawaban itu menunggu [nilai dosen](#nilai-dosen-per-soal). Selama ada jawaban tanpa skor, nilai akhir lembar `null`. Skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
 - Lembar yang sudah `verified` ditolak (`409 ANSWER_SHEET_VERIFIED`); kembalikan ke `pending` dulu.
 
 Respons: `200` detail lembar jawaban. Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND` (soal bukan milik ujian lembar ini), `409 ANSWER_SHEET_VERIFIED`, `400 VALIDATION_ERROR`.
 
 ### Nilai dosen per soal
 
-`PUT /api/answer-sheets/:sheetId/answers/:questionId/score` dengan body `{ "points": 4.5 }`: poin yang diberikan dosen untuk satu soal, dari `0` sampai bobot soal (maks. 2 desimal). `{ "points": null }` menghapus nilai dosen sehingga skor sistem dipakai lagi.
+`PUT /api/answer-sheets/:sheetId/answers/:questionId/score` dengan body `{ "points": 4.5, "note": "Konsep benar, contoh kurang tepat" }`: poin yang diberikan dosen untuk satu soal, dari `0` sampai bobot soal (maks. 2 desimal). **`note` wajib** (1–1000 karakter) setiap kali `points` diisi; tanpa catatan ditolak `400 VALIDATION_ERROR`. Catatan disimpan di `lecturer_note`. `{ "points": null }` menghapus nilai dosen (dan catatannya) sehingga skor sistem dipakai lagi.
 
 - Disimpan di `lecturer_score` (poin ÷ bobot) dan menggantikan skor sistem. Pipeline tidak pernah menimpanya.
 - Setelah itu **nilai akhir lembar dihitung ulang**: `Σ(nilai per soal × points) / Σ points × 100`, dengan nilai per soal = nilai dosen jika ada, selain itu skor sistem; soal yang tidak dijawab dihitung 0. Selama ada soal terjawab yang belum punya skor sama sekali, lembar belum punya nilai akhir (`score` `null`).
@@ -447,7 +475,7 @@ Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND`, `409 ANSWER_SHEET
 
 ## Penilaian otomatis (AI)
 
-Backend memanggil **provider AI aktif** (lihat [AI provider](#ai-provider)) langsung; tidak ada AI service terpisah. Untuk tiap lembar: PDF diambil dari S3 → tiap halaman dirender jadi gambar → model vision membaca jawaban tulisan tangan (OCR, **tanpa** melihat kunci jawaban) → pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai **di kode**; isian lain dan uraian dinilai **model** (skor 0–1, `similarity` 0–1, alasan singkat berbahasa Indonesia di `grading_note`; pilihan ganda tidak diberi alasan) → halaman dibaca berurutan; jawaban isian/uraian yang bersambung ke halaman berikutnya digabung (teks tanpa nomor soal di awal halaman dianggap lanjutan jawaban sebelumnya, teks yang diulang-ulang model dibuang) dan pembacaan **berhenti lebih awal** begitu semua soal sudah punya jawaban, kecuali halaman terakhir yang dibaca berisi jawaban tertulis yang mungkin bersambung (halaman kosong di akhir tidak dikirim ke AI) → nilai akhir dihitung dengan rumus yang sama seperti [nilai dosen](#nilai-dosen-per-soal). Provider yang didukung untuk penilaian: `openrouter`, `openai`, `self_hosted` (OpenAI-compatible).
+Backend memanggil **provider AI aktif** (lihat [AI provider](#ai-provider)) langsung; tidak ada AI service terpisah. Untuk tiap lembar: PDF diambil dari S3 → tiap halaman dirender jadi gambar → model vision membaca jawaban tulisan tangan (OCR, **tanpa** melihat kunci jawaban) → pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai **di kode**; isian lain dan uraian dinilai **model** (skor 0–1, `similarity` 0–1, alasan singkat berbahasa Indonesia di `grading_note`; pilihan ganda tidak diberi alasan) → halaman dibaca berurutan; jawaban isian/uraian yang bersambung ke halaman berikutnya digabung (teks tanpa nomor soal di awal halaman dianggap lanjutan jawaban sebelumnya, teks yang diulang-ulang model dibuang) dan pembacaan **berhenti lebih awal** begitu semua soal sudah punya jawaban, kecuali halaman terakhir yang dibaca berisi jawaban tertulis yang mungkin bersambung (halaman kosong di akhir tidak dikirim ke AI) → nilai akhir dihitung dengan rumus yang sama seperti [nilai dosen](#nilai-dosen-per-soal). Provider yang didukung untuk penilaian: `openrouter`, `openai`, `self_hosted` (OpenAI-compatible). OCR juga mengembalikan keyakinan per jawaban (`ocr_confidence`, nilai terendah bila jawaban tersebar di beberapa halaman) dan bisa membaca jawaban yang diketik maupun ditulis tangan.
 
 Penilaian berjalan **di background** (worker di proses backend, antrean = kolom `grading_status` di `answer_sheets`): request hanya memasukkan lembar ke antrean dan langsung menjawab `202`. Status lembar: `not_graded` → `queued` → `processing` → `graded` / `failed` (`grading_error` berisi kode, mis. `AI_TIMEOUT`; isi error provider tidak pernah disimpan atau dikirim).
 
@@ -495,25 +523,27 @@ Env backend: `GRADING_ENABLED` (default `true`), `GRADING_CONCURRENCY` (`1`), `G
 
 | Field | Isi |
 | --- | --- |
-| `file` | Wajib. Satu PDF atau satu ZIP. Jenis file dicek dari isinya, bukan dari ekstensi |
+| `file` | Wajib. Satu PDF atau satu ZIP. Jenis file dicek dari isinya, bukan dari ekstensi. Untuk banyak PDF, frontend mengirim satu permintaan per file |
 | `replace` | Opsional, `true`/`false` (default `false`). Ganti file mahasiswa yang sudah punya file |
 
 Nama file menentukan mahasiswanya (huruf besar/kecil kode dan ekstensi tidak dibedakan; NIM harus persis sama dengan di database):
 
 | Jenis | Nama | Contoh |
 | --- | --- | --- |
-| PDF satu mahasiswa | `<kode>_<NIM>.pdf` | `utsrekdat2026_01.pdf` |
+| PDF satu mahasiswa | `<kode>_<NIM>.pdf` atau `<NIM>.pdf` | `utsrekdat2026_01.pdf`, `240001.pdf` |
 | ZIP banyak mahasiswa | `<kode>.zip` berisi `<kode>_<NIM>.pdf` | `utsrekdat2026.zip` |
 
 Aturan:
 
-- `<kode>` harus sama dengan `exam_code` ujian di URL (`422 EXAM_CODE_MISMATCH`). Ujian tanpa kode: `409 EXAM_CODE_MISSING`.
+- `<kode>` harus sama dengan `exam_code` ujian di URL (`422 EXAM_CODE_MISMATCH`). `<NIM>.pdf` tanpa kode dianggap milik ujian di URL. Ujian tanpa kode: `409 EXAM_CODE_MISSING`.
+- Setiap PDF dibuka dengan pdf.js sebelum disimpan; PDF rusak (walau diawali `%PDF-`) ditolak `422 INVALID_PDF` (di ZIP: dilewati dengan kode `INVALID_PDF`).
+- Lembar yang berhasil diunggah **langsung masuk antrean penilaian AI** jika penilaian bisa berjalan (provider aktif dan semua soal punya kunci). Jumlahnya di `grading_queued`; jika tidak bisa, lembar tetap `not_graded` dan dinilai lewat tombol di halaman ujian.
 - Lembar jawaban dibuat otomatis jika belum ada. Lembar yang sudah terdaftar tanpa file langsung diberi file.
 - Mahasiswa yang sudah punya file: ditolak `ANSWER_SHEET_HAS_FILE`, kecuali `replace=true`. Saat diganti, jawaban dan nilai lama dihapus. Lembar `verified` tidak pernah diganti (`ANSWER_SHEET_VERIFIED`).
 - Batas: PDF 20 MB (`UPLOAD_MAX_PDF_MB`), ZIP 100 MB (`UPLOAD_MAX_ZIP_MB`), maks. 200 PDF per ZIP, total isi ZIP setelah diekstrak maks. 500 MB.
 - Di dalam ZIP, folder diabaikan (hanya nama file yang dipakai); `__MACOSX/` dan file tersembunyi dilewati diam-diam.
 
-**PDF tunggal**: setiap masalah menjadi error biasa (`422 INVALID_FILENAME`, `422 UNKNOWN_STUDENT`, `409 ANSWER_SHEET_HAS_FILE`, `409 ANSWER_SHEET_VERIFIED`, `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FILE_TYPE`, ...).
+**PDF tunggal**: setiap masalah menjadi error biasa (`422 INVALID_FILENAME`, `422 INVALID_PDF`, `422 UNKNOWN_STUDENT`, `409 ANSWER_SHEET_HAS_FILE`, `409 ANSWER_SHEET_VERIFIED`, `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FILE_TYPE`, ...).
 
 **ZIP**: diproses per file. File yang bermasalah dilewati dan dilaporkan; file lain tetap tersimpan. Status `201` jika minimal satu file tersimpan, `200` jika tidak ada.
 
@@ -525,12 +555,13 @@ Aturan:
     ],
     "skipped": [
       { "filename": "utsrekdat2026_999.pdf", "code": "UNKNOWN_STUDENT", "message": "No student with NIM 999" }
-    ]
+    ],
+    "grading_queued": 1
   }
 }
 ```
 
-Kode di `skipped`: `INVALID_FILENAME`, `EXAM_CODE_MISMATCH`, `DUPLICATE_STUDENT` (NIM sama dua kali di satu ZIP), `NOT_A_PDF`, `FILE_TOO_LARGE`, `ENCRYPTED_ENTRY`, `INVALID_ENTRY`, `UNKNOWN_STUDENT`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `STORAGE_UNAVAILABLE`.
+Kode di `skipped`: `INVALID_FILENAME`, `EXAM_CODE_MISMATCH`, `DUPLICATE_STUDENT` (NIM sama dua kali di satu ZIP), `NOT_A_PDF`, `INVALID_PDF`, `FILE_TOO_LARGE`, `ENCRYPTED_ENTRY`, `INVALID_ENTRY`, `UNKNOWN_STUDENT`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `STORAGE_UNAVAILABLE`.
 
 ZIP yang rusak atau berisi nama file berbahaya (`..`, path absolut) ditolak seluruhnya `422 INVALID_ZIP`; terlalu banyak file `422 ZIP_TOO_MANY_FILES`; terlalu besar setelah diekstrak `422 ZIP_TOO_LARGE`.
 
@@ -577,7 +608,7 @@ Error: `400 VALIDATION_ERROR`, `409 AI_PROVIDER_INCOMPLETE` (`details.missing`: 
 
 ### Tes konektivitas
 
-`GET /api/settings/connectivity/:target`, `target` ∈ `database` (`SELECT 1`), `storage` (tulis lalu hapus objek kecil `_connectivity/probe.txt` di S3), `ai_provider` (tes provider aktif). Browser → nginx → frontend/backend dites langsung dari browser.
+`GET /api/settings/connectivity/:target`, `target` ∈ `database` (`SELECT 1`), `storage` (tulis lalu hapus objek kecil `exams/_connectivity/probe.txt` di S3; di dalam prefix `exams/` karena IAM role EC2 hanya boleh menulis di sana), `ai_provider` (tes provider aktif). Browser → nginx → frontend/backend dites langsung dari browser.
 
 Endpoint tes (termasuk `POST .../test`) selalu menjawab `200`; hasilnya ada di `status`:
 
@@ -609,11 +640,13 @@ Endpoint tes (termasuk `POST .../test`) selalu menjawab `200`; hasilnya ada di `
 | 404 | `NOT_FOUND` | Route tidak ada |
 | 404 | `EXAM_NOT_FOUND`, `QUESTION_NOT_FOUND`, `ANSWER_SHEET_NOT_FOUND` | Data tidak ada atau bukan milik Anda |
 | 404 | `QUESTION_PAPER_NOT_FOUND`, `ANSWER_SHEET_FILE_NOT_FOUND` | File belum diunggah |
+| 409 | `STUDENT_EXISTS`, `SHEETS_NOT_VERIFIABLE`, `QUESTION_PAPER_MISSING` | NIM sudah ada / verifikasi massal ditolak (`details` per lembar) / ekstraksi tanpa PDF soal |
 | 409 | `EMAIL_TAKEN`, `EXAM_CODE_TAKEN`, `QUESTION_NUMBER_TAKEN`, `QUESTION_TYPE_IN_USE`, `ANSWER_SHEET_EXISTS`, `ANSWER_SHEET_NOT_GRADED` | Konflik dengan data yang ada |
 | 409 | `EXAM_CODE_MISSING`, `EXAM_ALREADY_GRADED`, `ANSWER_SHEET_HAS_FILE`, `ANSWER_SHEET_VERIFIED`, `UPLOAD_CONFLICT` | Upload atau koreksi jawaban tidak bisa diproses dalam kondisi data saat ini |
 | 413 | `FILE_TOO_LARGE` | File melebihi batas (`details.max_bytes`). nginx juga bisa menjawab 413 (HTML) jika melebihi `client_max_body_size` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE`, `UNSUPPORTED_FILE_TYPE` | Bukan `multipart/form-data`, atau jenis file salah |
 | 422 | `UNKNOWN_STUDENT` | NIM tidak terdaftar di tabel `students` |
+| 422 | `INVALID_PDF` | PDF rusak dan tidak bisa dibuka |
 | 422 | `INVALID_FILENAME`, `EXAM_CODE_MISMATCH`, `INVALID_ZIP`, `ZIP_TOO_MANY_FILES`, `ZIP_TOO_LARGE` | Nama atau isi file upload tidak sesuai aturan |
 | 422 | `INVALID_ANSWER_KEY`, `INVALID_CSV_HEADER`, `INVALID_CSV`, `EMPTY_ANSWER_KEY`, `TOO_MANY_QUESTIONS` | CSV kunci jawaban tidak valid |
 | 422 | `QUESTION_TYPE_NOT_ENABLED`, `INVALID_CHOICE` | Tipe soal tidak dicentang di ujian / kunci pilgan bukan A–E |
@@ -624,6 +657,8 @@ Endpoint tes (termasuk `POST .../test`) selalu menjawab `200`; hasilnya ada di `
 | 429 | `TOO_MANY_REQUESTS` | Terlalu banyak percobaan login (lihat header `Retry-After`) |
 | 500 | `INTERNAL_ERROR` | Error di server (detail hanya di log server) |
 | 502 | `STORAGE_UNAVAILABLE` | S3 gagal dihubungi (detail hanya di log server) |
+| 502 | `EXTRACTION_FAILED` | AI gagal membaca PDF soal (`details.reason`) |
+| 503 | `AI_PROVIDER_NOT_CONFIGURED`, `AI_PROVIDER_UNAVAILABLE` | Hanya dari `GET /api/health/ai` |
 | 503 | `DATABASE_UNAVAILABLE` | Database tidak bisa dihubungi |
 | 503 | `STORAGE_NOT_CONFIGURED` | `S3_BUCKET` belum diisi di server |
 

@@ -22,6 +22,7 @@ import {
   formatScore,
   QuestionTypeReview,
   ScoreFooter,
+  type UnsavedScore,
 } from "./question-type-review";
 
 type ReviewTab = "sheet" | QuestionType;
@@ -43,7 +44,8 @@ export function AnswerSheetReview({
   const [verifying, setVerifying] = useState(false);
   const [regrading, setRegrading] = useState(false);
   // Scores typed on the Isian/Uraian tab but not saved yet; "Verifikasi nilai" saves them first.
-  const unsaved = useRef(new Map<number, number | null>());
+  const unsaved = useRef(new Map<number, UnsavedScore>());
+  const [confirming, setConfirming] = useState(false);
 
   const types = QUESTION_TYPES.filter((type) =>
     sheet.answers.some((answer) => answer.question_type === type),
@@ -87,10 +89,16 @@ export function AnswerSheetReview({
     setVerifying(true);
     try {
       if (!verified) {
-        for (const [questionId, points] of unsaved.current) {
+        const missingNote = [...unsaved.current].find(([, score]) => score.points !== null && score.note === "");
+        if (missingNote) {
+          const number = sheet.answers.find((answer) => answer.question_id === missingNote[0])?.question_number;
+          setError(`Isi catatan alasan untuk nilai soal no. ${number ?? "?"} sebelum verifikasi.`);
+          return;
+        }
+        for (const [questionId, score] of unsaved.current) {
           await apiClient.put(
             `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${questionId}/score`,
-            { points },
+            score.points === null ? { points: null } : score,
           );
         }
         unsaved.current.clear();
@@ -104,6 +112,21 @@ export function AnswerSheetReview({
       setError(errorMessage(caught));
     } finally {
       setVerifying(false);
+    }
+  }
+
+  const needsReview = sheet.answers.filter((answer) => answer.needs_review).length;
+
+  async function confirmAll() {
+    setError(null);
+    setConfirming(true);
+    try {
+      await apiClient.post(`/api/answer-sheets/${sheet.answer_sheet_id}/answers/confirm`);
+      router.refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setConfirming(false);
     }
   }
 
@@ -182,7 +205,18 @@ export function AnswerSheetReview({
               Gagal · {gradingErrorMessage(sheet.grading_error)}
             </Badge>
           )}
+          {needsReview > 0 && <Badge tone="warning">{needsReview} jawaban perlu ditinjau</Badge>}
           <span className="ml-auto flex gap-2 text-xs">
+            {!verified && sheet.grading_status === "graded" && (
+              <Button
+                variant="outline"
+                onClick={() => void confirmAll()}
+                disabled={confirming || inQueue}
+                title="Tandai semua teks hasil OCR sudah Anda periksa dan benar"
+              >
+                {confirming ? "Mengonfirmasi…" : "Konfirmasi semua"}
+              </Button>
+            )}
             {!verified && sheet.has_file && (
               <Button
                 variant="outline"

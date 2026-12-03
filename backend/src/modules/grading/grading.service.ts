@@ -11,12 +11,17 @@ import {
   gradingCounts,
   listGradingQuestions,
   listSheetGradingStates,
+  queueAnswerRegrade,
 } from "./grading.repository.js";
+import type { ModelFactory } from "./grading.worker.js";
 
 export type GradingDeps = {
   settings: Pick<SettingsDeps, "encryptionKey">;
   /** Wakes the background worker after sheets are queued. */
   notify: () => void;
+  /** Builds the client for the active provider (question-paper extraction); tests pass a fake. */
+  createModel: ModelFactory;
+  aiTimeoutMs: number;
 };
 
 export type GradingOverview = Awaited<ReturnType<typeof gradingCounts>> & {
@@ -95,4 +100,30 @@ export async function cancelGrading(
   await getAccessibleExam(db, examId, user);
   const cancelled = await cancelQueued(db, examId);
   return { ...(await getGradingOverview(db, deps, examId, user)), cancelled };
+}
+
+/**
+ * Freshly uploaded sheets go straight into the grading queue when grading can run (an active AI
+ * provider and a complete answer key). Otherwise they wait as `not_graded`. Returns how many were queued.
+ */
+export async function autoQueueUploaded(db: Database, deps: GradingDeps, examId: number, sheetIds: number[]): Promise<number> {
+  if (sheetIds.length === 0) return 0;
+  const check = await blocker(db, deps, examId);
+  if (check.code !== null) return 0;
+  const queued = await enqueueSheets(db, examId, { limit: sheetIds.length, regrade: true, sheetIds });
+  if (queued > 0) deps.notify();
+  return queued;
+}
+
+/**
+ * After the lecturer corrects an answer that only the AI can score, the sheet is queued to grade
+ * that answer again from the stored text (no new OCR). Returns false when grading cannot run now;
+ * the lecturer then scores the answer by hand.
+ */
+export async function requestAnswerRegrade(db: Database, deps: GradingDeps, examId: number, sheetId: number): Promise<boolean> {
+  const check = await blocker(db, deps, examId);
+  if (check.code !== null) return false;
+  const queued = await queueAnswerRegrade(db, sheetId);
+  if (queued) deps.notify();
+  return queued;
 }

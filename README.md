@@ -94,29 +94,36 @@ Error tak terduga selalu dikembalikan sebagai `500 INTERNAL_ERROR` tanpa detail 
 | --- | --- |
 | `GET /api/health` | API hidup (tidak menyentuh database) |
 | `GET /api/health/db` | Konektivitas database; `503 DATABASE_UNAVAILABLE` jika gagal |
+| `GET /api/health/ai` | Konektivitas provider AI aktif; `503 AI_PROVIDER_NOT_CONFIGURED` / `AI_PROVIDER_UNAVAILABLE` |
 | `POST /api/auth/login` | `{ email, password }` → set cookie sesi, kembalikan user |
 | `POST /api/auth/logout` | Hapus sesi di server dan cookie (`204`) |
 | `GET /api/auth/me` | User yang sedang login, atau `401 UNAUTHENTICATED` |
 | `GET /api/users` | Daftar user — **admin saja** |
 | `POST /api/users` | `{ name, email, role, password }` → buat akun — **admin saja** |
 | `GET /api/students` | Daftar mahasiswa (NIM, nama, prodi, angkatan) untuk memilih pemilik lembar jawaban |
+| `POST /api/students` | `{ student_id, name, email?, study_program?, enrollment_year? }` → tambah mahasiswa — **admin saja** |
 | `GET /api/exams` | Ujian milik dosen yang login (admin: semua ujian), beserta jumlah soal, lembar jawaban, dan yang sudah dinilai |
 | `POST /api/exams` | `{ exam_name, exam_date: "YYYY-MM-DD", exam_code, question_types }` → buat ujian milik user yang login |
 | `GET` / `PATCH` / `DELETE /api/exams/:examId` | Detail, ubah sebagian, atau hapus ujian beserta seluruh isinya dan file-nya di S3 |
 | `GET /api/exams/:examId/answer-key/template` | Template CSV kunci jawaban (`<kode>_kunci.csv`) |
 | `POST /api/exams/:examId/answer-key` | Upload CSV (multipart `file`) → ganti semua soal + kunci jawaban (semua baris valid atau tidak ada yang disimpan) |
+| `POST /api/exams/:examId/answer-key/extract` | Baca PDF soal dengan AI → pratinjau soal + kunci (tidak disimpan) |
+| `POST /api/exams/:examId/answer-key/rows` | `{ rows }` (kolom sama dengan CSV) → simpan pratinjau yang sudah diperiksa dosen, validasi sama dengan CSV |
 | `PUT` / `GET` / `DELETE /api/exams/:examId/question-paper` | Upload PDF soal, lihat (redirect ke URL S3 sementara), atau hapus |
 | `GET /api/exams/:examId/questions` | Soal berurutan menurut nomor, beserta kunci jawaban (`answer_key`) |
 | `POST /api/exams/:examId/questions` | `{ question_number, question_type, question_text, answer_key?: { correct_answer, keywords? } }` — soal dan kunci disimpan dalam satu transaksi |
 | `GET` / `PATCH` / `DELETE /api/exams/:examId/questions/:questionId` | Detail, ubah sebagian (`answer_key: null` menghapus kunci), atau hapus soal |
 | `GET /api/exams/:examId/answer-sheets` | Lembar jawaban ujian + nama mahasiswa + nilai (sekaligus rekap hasil ujian) |
 | `POST /api/exams/:examId/answer-sheets` | `{ student_id }` → daftarkan lembar jawaban mahasiswa (`409` jika sudah ada, `422` jika NIM tidak dikenal) |
-| `POST /api/exams/:examId/answer-sheets/upload` | Multipart `file`: `<kode>_<NIM>.pdf` atau `<kode>.zip` berisi PDF-PDF tersebut, opsional `replace=true` → simpan ke S3 dan buat lembar jawaban |
+| `POST /api/exams/:examId/answer-sheets/upload` | Multipart `file`: `<kode>_<NIM>.pdf`, `<NIM>.pdf`, atau `<kode>.zip` berisi PDF-PDF tersebut, opsional `replace=true` → cek PDF bisa dibuka, simpan ke S3, buat lembar jawaban, dan langsung antrekan penilaian AI bila provider aktif |
+| `POST /api/exams/:examId/answer-sheets/verify` | `{ sheet_ids }` → verifikasi massal, semua atau tidak sama sekali |
+| `GET /api/exams/:examId/answer-sheets/export.xlsx` | Rekap Excel: poin per soal, per tipe, total, dan status |
 | `GET /api/answer-sheets/:sheetId/file` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF lembar jawaban |
 | `GET /api/answer-sheets/:sheetId` | Lembar jawaban: semua soal ujian, jawaban mahasiswa, dan nilai |
 | `PATCH /api/answer-sheets/:sheetId` | `{ verification_status: "pending" \| "verified" }` — hanya lembar yang sudah dinilai yang bisa `verified` |
-| `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ student_answer_text }` → koreksi teks hasil OCR oleh dosen |
-| `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ points }` → nilai dosen untuk satu soal; nilai lembar dihitung ulang |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ student_answer_text }` (1–10.000 karakter) → koreksi teks hasil OCR oleh dosen; isian/uraian dinilai ulang AI dari teks koreksi |
+| `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ points, note }` → nilai dosen untuk satu soal (catatan wajib); nilai lembar dihitung ulang |
+| `POST /api/answer-sheets/:sheetId/answers/confirm` | Konfirmasi semua teks OCR lembar ini sudah diperiksa |
 | `DELETE /api/answer-sheets/:sheetId` | Hapus lembar jawaban beserta jawaban, nilai, dan PDF-nya |
 | `GET /api/exams/:examId/grading` | Status antrean penilaian AI ujian (jumlah per status, progres terbaru, alasan tidak bisa dimulai) |
 | `POST /api/exams/:examId/grading` | `{ sheet_ids? }` → antrekan lembar yang dicentang (dinilai ulang), atau semua yang belum dinilai/gagal (`202`) |
@@ -207,6 +214,6 @@ Sudah:
 
 - Infrastruktur: frontend/backend terpisah dengan Dockerfile masing-masing, Nginx + HTTPS, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), RDS dengan user least-privilege, S3 lewat IAM role.
 - Backend: env validation, error handling, health check, migrasi + seed, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin (API), ujian/soal/kunci jawaban/lembar jawaban/hasil dengan aturan kepemilikan, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, koreksi teks OCR dan nilai dosen per soal, pengaturan AI provider + tes konektivitas, **penilaian otomatis** (OCR + penilaian oleh AI provider di worker latar belakang, antrean di database, bisa dihentikan, log token/biaya di `grading_runs`).
-- Frontend: login/logout, Ujian (daftar, tambah, edit, detail dengan upload, daftar mahasiswa, kartu "Penilaian otomatis (AI)"), Soal & Kunci Jawaban, Penilaian (PDF di samping jawaban, koreksi OCR, nilai dosen, alasan AI, nilai ulang dengan AI, verifikasi), Rekapitulasi + unduh CSV, Pengaturan (admin: AI provider dan peta konektivitas).
+- Frontend: login/logout, Dashboard (ringkasan dari data ujian asli), Ujian (daftar dengan nama dosen untuk admin, tambah, edit, detail dengan upload banyak PDF sekaligus, daftar mahasiswa, kartu "Penilaian otomatis (AI)"), Soal & Kunci Jawaban (CSV atau ekstrak dari PDF soal dengan AI), Penilaian (PDF di samping jawaban, keyakinan OCR, filter "Perlu ditinjau", konfirmasi semua, koreksi OCR, nilai dosen dengan catatan, alasan AI, nilai ulang dengan AI, verifikasi), Rekapitulasi (filter status, verifikasi massal, unduh CSV dan Excel), Kelola Akun dan Data Mahasiswa (admin), Pengaturan (admin: AI provider dan peta konektivitas).
 
-Belum: data asli di Dashboard (masih contoh statis), halaman manajemen akun (akun dibuat lewat API/CLI), komponen shadcn/ui, backup database terjadwal, dan format request `anthropic`/`gemini` untuk penilaian (saat ini hanya provider OpenAI-compatible: OpenRouter, OpenAI, self-hosted).
+Belum: edit/hapus akun dan mahasiswa dari UI (baru tambah), komponen shadcn/ui, backup database terjadwal, dan format request `anthropic`/`gemini` untuk penilaian (saat ini hanya provider OpenAI-compatible: OpenRouter, OpenAI, self-hosted).

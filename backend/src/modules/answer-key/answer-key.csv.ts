@@ -99,13 +99,39 @@ export function parseAnswerKeyCsv(content: Buffer, enabledTypes: readonly Questi
     throw new HttpError(422, "TOO_MANY_QUESTIONS", `An exam can have at most ${MAX_ANSWER_KEY_ROWS} questions`);
   }
 
+  return validateAnswerKeyRows(
+    dataRows.map(({ record, info }) => ({
+      row: info.lines,
+      cell: (column: Column) => (columns.has(column) ? (record[columns.get(column)!] ?? "") : ""),
+    })),
+    enabledTypes,
+  );
+}
+
+/** One question as text cells, the same columns as the CSV. Used by the JSON import (PDF extraction preview). */
+export type AnswerKeyCells = Partial<Record<Column, string>>;
+
+/** Validates rows given as cells (from JSON), with the same rules and errors as the CSV import. */
+export function parseAnswerKeyCells(items: AnswerKeyCells[], enabledTypes: readonly QuestionType[]): AnswerKeyRow[] {
+  if (items.length === 0) throw new HttpError(422, "EMPTY_ANSWER_KEY", "The answer key has no questions");
+  if (items.length > MAX_ANSWER_KEY_ROWS) {
+    throw new HttpError(422, "TOO_MANY_QUESTIONS", `An exam can have at most ${MAX_ANSWER_KEY_ROWS} questions`);
+  }
+  return validateAnswerKeyRows(
+    items.map((item, index) => ({ row: index + 1, cell: (column: Column) => (item[column] ?? "").trim() })),
+    enabledTypes,
+  );
+}
+
+function validateAnswerKeyRows(
+  items: { row: number; cell: (column: Column) => string }[],
+  enabledTypes: readonly QuestionType[],
+): AnswerKeyRow[] {
   const errors: RowError[] = [];
   const rows: AnswerKeyRow[] = [];
   const seenNumbers = new Map<number, number>();
 
-  for (const { record, info } of dataRows) {
-    const row = info.lines;
-    const cell = (column: Column) => (columns.has(column) ? (record[columns.get(column)!] ?? "") : "");
+  for (const { row, cell } of items) {
     const error = (column: Column, code: string, message: string) => errors.push({ row, column, code, message });
     const before = errors.length;
 

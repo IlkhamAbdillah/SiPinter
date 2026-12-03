@@ -13,6 +13,7 @@ import {
   questionTypeCsvNames,
   questionTypeLabels,
 } from "../types/exam";
+import { AnswerKeyExtract } from "./answer-key-extract";
 import { FileDrop } from "./file-drop";
 import { Alert, Card, CardHeading, Code } from "./ui";
 import { CircleExclamationPoint } from "lucide-react";
@@ -153,6 +154,7 @@ export function AnswerKeyCard({ exam }: { exam: Exam }) {
           className="flex-1"
         />
       )}
+      {!graded && <AnswerKeyExtract exam={exam} onImported={setImported} />}
 
       {imported && (
         <Alert tone="success">

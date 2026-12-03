@@ -104,8 +104,18 @@ export function examsRoutes({ db, sessionCookie, storage, limits, grading }: Exa
   });
 
   router.use("/:examId/questions", questionsRoutes(db));
-  router.use("/:examId/answer-key", answerKeyRoutes(db, limits));
-  router.use("/:examId/answer-sheets", examAnswerSheetsRoutes(db, { storage, limits }));
+  router.use(
+    "/:examId/answer-key",
+    answerKeyRoutes(db, limits, {
+      storage,
+      settings: grading.settings,
+      createModel: grading.createModel,
+      timeoutMs: grading.aiTimeoutMs,
+      maxPdfBytes: limits.maxPdfBytes,
+      maxPages: 20,
+    }),
+  );
+  router.use("/:examId/answer-sheets", examAnswerSheetsRoutes(db, { storage, limits, grading }));
   router.use("/:examId/grading", gradingRoutes(db, grading));
 
   return router;

@@ -38,7 +38,13 @@ const SHEETS: Record<string, { number: number; text: string | null }[]> = {
   "03": [{ number: 1, text: "A" }],
 };
 /** Per-page answers for a NIM; takes precedence over SHEETS (which answers the same on every page). */
-const PAGES: Record<string, { number: number; text: string | null }[][]> = {};
+const PAGES: Record<string, { number: number; text: string | null; confidence?: number }[][]> = {};
+/** What the fake model "reads" from a question paper. */
+const EXTRACTED = [
+  { number: 1, type: "multiple_choice", text: "Ibu kota Indonesia?\nA. Bandung\nB. Jakarta", answer: "B", points: null },
+  { number: 2, type: "essay", text: "Jelaskan normalisasi.", answer: null, points: 2 },
+  { number: 3, type: "short_answer", text: "Bahasa query?", answer: "SQL", points: null },
+];
 
 describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
   let pool: pg.Pool;
@@ -63,6 +69,9 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
         throw error;
       }
       const base = { usage: { promptTokens: 100, completionTokens: 10, cost: 0.0001 }, model: "fake/vision", durationMs: 1, finishReason: "stop" };
+      if (req.images?.length && req.system.includes("question paper")) {
+        return { ...base, text: JSON.stringify({ questions: EXTRACTED }) };
+      }
       if (req.images?.length) {
         const nim = currentNim;
         const page = Number(/page (\d+) of/.exec(req.prompt)?.[1] ?? "1");
@@ -113,6 +122,7 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
       notifyGrading: () => {
         notified += 1;
       },
+      createModel: () => model,
     });
     worker = new GradingWorker({ db: pool, storage, settings: { encryptionKey }, createModel: () => model, log: () => {} });
     for (const email of [ADMIN, BUDI, SITI]) {
@@ -234,17 +244,37 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
     await send("put", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${q3!.question_id}`, {
       student_answer_text: "Mengurangi redundansi",
     });
-    await send("put", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${q1!.question_id}/score`, { points: 0 });
+    // The corrected essay goes back to the AI at once, without reading the PDF again.
+    expect((await sheetOf("01")).grading_status).toBe("queued");
+    const noNote = await send("put", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${q1!.question_id}/score`, { points: 0 });
+    expect(noNote.status).toBe(400);
+    await send("put", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${q1!.question_id}/score`, {
+      points: 0,
+      note: "Jawaban salah",
+    });
     expect((await sheetOf("01")).score).toBeNull();
 
+    requests.length = 0;
+    await gradeNext("01");
+    // One grading call with the corrected text, no OCR.
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.images).toBeUndefined();
+    expect(requests[0]!.prompt).toContain("Mengurangi redundansi");
+    const regraded = (await get(`/api/answer-sheets/${sheet.answer_sheet_id}`)).body.data.answers as Record<string, unknown>[];
+    expect(regraded[2]).toMatchObject({ student_answer_text: "Mengurangi redundansi", score: 0.5 });
+    expect(regraded[0]).toMatchObject({ lecturer_score: 0, lecturer_note: "Jawaban salah" });
+    expect((await sheetOf("01")).score).toBe(50);
+
     const overview = await get(`/api/exams/${examId}/grading`);
-    // A corrected sheet stays graded (the lecturer scores it); only 03 (failed) needs the AI.
+    // Only 03 (failed) needs the AI.
     expect(overview.body.data.needs_grading).toBe(1);
 
-    // Ticked by the lecturer: graded again even though it was graded before.
+    // Ticked by the lecturer: read and graded again even though it was graded before.
     const picked = await send("post", `/api/exams/${examId}/grading`, { sheet_ids: [sheet.answer_sheet_id] });
     expect(picked.body.data.queued_now).toBe(1);
+    requests.length = 0;
     await gradeNext("01");
+    expect(requests[0]!.images).toHaveLength(1);
     const after = await get(`/api/answer-sheets/${sheet.answer_sheet_id}`);
     const answers = after.body.data.answers as Record<string, unknown>[];
     expect(answers[2]).toMatchObject({ student_answer_text: "Mengurangi redundansi", score: 0.5 });
@@ -370,6 +400,145 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
     const res = await send("post", `/api/exams/${examId}/grading`, {});
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("NOTHING_TO_GRADE");
+  });
+
+  it("queues uploaded sheets at once, accepts <NIM>.pdf and flags answers that need review", async () => {
+    const before = notified;
+    const res = await upload(`/api/exams/${examId}/answer-sheets/upload`, "04.pdf", textPdf(["NIM 04"]));
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ uploaded: [{ student_id: "04" }], grading_queued: 1 });
+    expect(notified).toBe(before + 1);
+    expect((await sheetOf("04")).grading_status).toBe("queued");
+
+    PAGES["04"] = [
+      [
+        { number: 1, text: "B", confidence: 0.95 },
+        { number: 2, text: "sqll", confidence: 0.4 },
+        { number: 3, text: null, confidence: null as unknown as number },
+      ],
+    ];
+    await gradeNext("04");
+    delete PAGES["04"];
+    const sheet = await sheetOf("04");
+    const detail = await get(`/api/answer-sheets/${sheet.answer_sheet_id}`);
+    const answers = detail.body.data.answers as Record<string, unknown>[];
+    expect(answers.map((a) => [a.ocr_confidence, a.needs_review])).toEqual([
+      [0.95, false],
+      [0.4, true],
+      [null, true],
+    ]);
+
+    // "Konfirmasi semua": the lecturer checked the texts; nothing needs review any more, scores stay.
+    const confirmed = await send("post", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/confirm`);
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.data.score).toBe(detail.body.data.score);
+    for (const answer of confirmed.body.data.answers as Record<string, unknown>[]) {
+      expect(answer).toMatchObject({ needs_review: false, confirmed_at: expect.any(String) });
+    }
+    expect((await send("post", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/confirm`, undefined, SITI)).status).toBe(404);
+  });
+
+  it("verifies several sheets at once, all or nothing", async () => {
+    const s02 = (await sheetOf("02")).answer_sheet_id;
+    const s04 = (await sheetOf("04")).answer_sheet_id;
+    const path = `/api/exams/${examId}/answer-sheets/verify`;
+
+    const refused = await send("post", path, { sheet_ids: [s04, 999_999] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({
+      code: "SHEETS_NOT_VERIFIABLE",
+      details: [{ answer_sheet_id: 999_999, reason: "ANSWER_SHEET_NOT_FOUND" }],
+    });
+    expect((await sheetOf("04")).verification_status).toBe("pending");
+
+    expect((await send("post", path, { sheet_ids: [] })).status).toBe(400);
+    expect((await send("post", path, { sheet_ids: [s04] }, SITI)).status).toBe(404);
+
+    const ok = await send("post", path, { sheet_ids: [s02, s04] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.verified).toEqual([s02, s04]);
+    expect((await sheetOf("02")).verification_status).toBe("verified");
+    expect((await sheetOf("04")).verification_status).toBe("verified");
+  });
+
+  it("exports the results as an Excel workbook with points per question", async () => {
+    const res = await get(`/api/exams/${examId}/answer-sheets/export.xlsx`)
+      .buffer(true)
+      .parse((response, done) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () => done(null, Buffer.concat(chunks)));
+      });
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toContain("spreadsheetml");
+    const { default: ExcelJS } = await import("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(new Uint8Array(res.body as Buffer).buffer);
+    const sheet = workbook.getWorksheet("Rekap Nilai")!;
+    const header = (sheet.getRow(4).values as unknown[]).slice(1);
+    expect(header).toEqual([
+      "No",
+      "NIM",
+      "Nama",
+      "Soal 1 (1)",
+      "Soal 2 (1)",
+      "Soal 3 (2)",
+      "Pilihan Ganda (1)",
+      "Isian (1)",
+      "Uraian (2)",
+      "Total (4)",
+      "Nilai (0-100)",
+      "Status",
+    ]);
+    // Row of 01: Q1 lecturer 0, Q2 1, Q3 0.5 × 2.
+    const row01 = (sheet.getRow(5).values as unknown[]).slice(1);
+    expect(row01.slice(1, 10)).toEqual(["01", expect.any(String), 0, 1, 1, 0, 1, 1, 2]);
+    expect((await get(`/api/exams/${examId}/answer-sheets/export.xlsx`, SITI)).status).toBe(404);
+  });
+
+  it("reads questions and answer keys from the question paper for review, then imports them", async () => {
+    const exam = await send("post", "/api/exams", {
+      exam_name: "Ujian ekstrak",
+      exam_date: "2026-12-11",
+      exam_code: "ekstrak2026",
+      question_types: ["multiple_choice", "essay"],
+    });
+    const id = exam.body.data.exam_id;
+    const missing = await send("post", `/api/exams/${id}/answer-key/extract`);
+    expect([missing.status, missing.body.error.code]).toEqual([409, "QUESTION_PAPER_MISSING"]);
+
+    const paper = await request(app)
+      .put(`/api/exams/${id}/question-paper`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", cookies[BUDI]!)
+      .attach("file", textPdf(["Soal ujian"]), { filename: "soal.pdf", contentType: "application/pdf" });
+    expect(paper.status).toBe(200);
+
+    const extracted = await send("post", `/api/exams/${id}/answer-key/extract`);
+    expect(extracted.status).toBe(200);
+    // Short answer is not enabled for this exam, so question 3 is left out.
+    expect(extracted.body.data).toEqual({
+      pages_read: 1,
+      skipped_types: [3],
+      rows: [
+        { nomor: "1", tipe: "pilgan", pertanyaan: "Ibu kota Indonesia?\nA. Bandung\nB. Jakarta", kunci_jawaban: "B", bobot: "1", kata_kunci: "" },
+        { nomor: "2", tipe: "uraian", pertanyaan: "Jelaskan normalisasi.", kunci_jawaban: "", bobot: "2", kata_kunci: "" },
+      ],
+    });
+
+    // The lecturer still has to fill in the missing essay key: same row errors as the CSV import.
+    const incomplete = await send("post", `/api/exams/${id}/answer-key/rows`, { rows: extracted.body.data.rows });
+    expect(incomplete.status).toBe(422);
+    expect(incomplete.body.error.details.errors).toEqual([
+      expect.objectContaining({ row: 2, column: "kunci_jawaban", code: "MISSING_ANSWER" }),
+    ]);
+    const rows = extracted.body.data.rows.map((row: Record<string, string>) =>
+      row.nomor === "2" ? { ...row, kunci_jawaban: "Mengurangi redundansi" } : row,
+    );
+    const saved = await send("post", `/api/exams/${id}/answer-key/rows`, { rows });
+    expect(saved.status).toBe(201);
+    expect(saved.body.data).toMatchObject({ question_count: 2, total_points: 3 });
+    expect((await send("post", `/api/exams/${id}/answer-key/extract`, undefined, SITI)).status).toBe(404);
   });
 });
 

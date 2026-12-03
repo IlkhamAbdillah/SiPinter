@@ -6,12 +6,15 @@ import { receiveUpload, type UploadLimits } from "../../lib/upload.js";
 import { requireAuth } from "../../middlewares/auth.js";
 import { validate } from "../../middlewares/validate.js";
 import { FILE_URL_TTL_SECONDS, getAccessibleExam } from "../exams/exams.service.js";
+import { autoQueueUploaded, type GradingDeps } from "../grading/grading.service.js";
 import { deleteAnswerSheet, findSheetFile, listAnswerSheets } from "./answer-sheets.repository.js";
 import {
   type CorrectAnswerInput,
   correctAnswerSchema,
   type CreateAnswerSheetInput,
   type LecturerScoreInput,
+  type VerifySheetsInput,
+  verifySheetsSchema,
   lecturerScoreSchema,
   createAnswerSheetSchema,
   examSheetsParamsSchema,
@@ -22,22 +25,25 @@ import {
   uploadFieldsSchema,
 } from "./answer-sheets.schema.js";
 import {
+  confirmSheetAnswers,
   correctSheetAnswer,
+  verifySheets,
   createAnswerSheet,
   getAccessibleAnswerSheet,
   scoreSheetAnswer,
   getAnswerSheetDetail,
   setVerificationStatus,
 } from "./answer-sheets.service.js";
+import { buildResultsWorkbook } from "./answer-sheets.export.js";
 import { uploadAnswerSheets } from "./answer-sheets.upload.js";
 
-type FileDeps = { storage: FileStorage; limits: UploadLimits };
+type FileDeps = { storage: FileStorage; limits: UploadLimits; grading: GradingDeps };
 
 /**
  * Mounted at `/api/exams/:examId/answer-sheets`, behind `requireAuth`.
  * The list doubles as the exam's results: each sheet carries its score.
  */
-export function examAnswerSheetsRoutes(db: Database, { storage, limits }: FileDeps): Router {
+export function examAnswerSheetsRoutes(db: Database, { storage, limits, grading }: FileDeps): Router {
   const router = Router({ mergeParams: true });
 
   router.get("/", validate({ params: examSheetsParamsSchema }), async (_req, res) => {
@@ -70,17 +76,46 @@ export function examAnswerSheetsRoutes(db: Database, { storage, limits }: FileDe
         );
       }
       const report = await uploadAnswerSheets(db, storage, exam, upload, { replace: fields.data.replace, limits });
-      res.status(report.uploaded.length > 0 ? 201 : 200).json({ data: report });
+      // New files go straight into the grading queue when grading can run.
+      const grading_queued = await autoQueueUploaded(
+        db,
+        grading,
+        examId,
+        report.uploaded.map((sheet) => sheet.answer_sheet_id),
+      );
+      res.status(report.uploaded.length > 0 ? 201 : 200).json({ data: { ...report, grading_queued } });
     } finally {
       await upload.cleanup();
     }
+  });
+
+  // The results as an Excel workbook (points per question, per type, total, status).
+  router.get("/export.xlsx", validate({ params: examSheetsParamsSchema }), async (_req, res) => {
+    const { examId } = res.locals.validated!.params as { examId: number };
+    const exam = await getAccessibleExam(db, examId, res.locals.user!);
+    const workbook = await buildResultsWorkbook(db, exam);
+    const slug = exam.exam_name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ujian";
+    res
+      .set({
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="rekap-${slug}.xlsx"`,
+        "Cache-Control": "no-store",
+      })
+      .send(workbook);
+  });
+
+  // Verifies the listed sheets of this exam together; all or nothing.
+  router.post("/verify", validate({ params: examSheetsParamsSchema, body: verifySheetsSchema }), async (_req, res) => {
+    const { examId } = res.locals.validated!.params as { examId: number };
+    const { sheet_ids } = res.locals.validated!.body as VerifySheetsInput;
+    res.json({ data: await verifySheets(db, examId, sheet_ids, res.locals.user!) });
   });
 
   return router;
 }
 
 /** Mounted at `/api/answer-sheets`. */
-export function answerSheetsRoutes(db: Database, sessionCookie: string, { storage }: FileDeps): Router {
+export function answerSheetsRoutes(db: Database, sessionCookie: string, { storage, grading }: FileDeps): Router {
   const router = Router();
   router.use(requireAuth(db, sessionCookie));
 
@@ -123,9 +158,15 @@ export function answerSheetsRoutes(db: Database, sessionCookie: string, { storag
     async (_req, res) => {
       const { sheetId, questionId } = res.locals.validated!.params as { sheetId: number; questionId: number };
       const { student_answer_text } = res.locals.validated!.body as CorrectAnswerInput;
-      res.json({ data: await correctSheetAnswer(db, sheetId, questionId, student_answer_text, res.locals.user!) });
+      res.json({ data: await correctSheetAnswer(db, grading, sheetId, questionId, student_answer_text, res.locals.user!) });
     },
   );
+
+  // "Konfirmasi semua": marks every OCR text of the sheet as checked by the lecturer.
+  router.post("/:sheetId/answers/confirm", validate({ params: sheetParamsSchema }), async (_req, res) => {
+    const { sheetId } = res.locals.validated!.params as { sheetId: number };
+    res.json({ data: await confirmSheetAnswers(db, sheetId, res.locals.user!) });
+  });
 
   // The lecturer's score for one answer (`points`, or null for the pipeline's); recomputes the sheet's score.
   router.put(
@@ -133,8 +174,8 @@ export function answerSheetsRoutes(db: Database, sessionCookie: string, { storag
     validate({ params: sheetAnswerParamsSchema, body: lecturerScoreSchema }),
     async (_req, res) => {
       const { sheetId, questionId } = res.locals.validated!.params as { sheetId: number; questionId: number };
-      const { points } = res.locals.validated!.body as LecturerScoreInput;
-      res.json({ data: await scoreSheetAnswer(db, sheetId, questionId, points, res.locals.user!) });
+      const { points, note } = res.locals.validated!.body as LecturerScoreInput;
+      res.json({ data: await scoreSheetAnswer(db, sheetId, questionId, points, note ?? null, res.locals.user!) });
     },
   );
 

@@ -1,3 +1,5 @@
+import { defaultModelFactory, type ModelFactory } from "./modules/grading/grading.worker.js";
+import type { GradingDeps } from "./modules/grading/grading.service.js";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -32,6 +34,9 @@ export type AppOptions = {
   settings?: Partial<SettingsDeps>;
   /** Called after answer sheets are queued for grading, to wake the background worker. */
   notifyGrading?: () => void;
+  /** AI client for requests answered at once (question-paper extraction); tests pass a fake. */
+  createModel?: ModelFactory;
+  aiTimeoutMs?: number;
 };
 
 export function createApp({
@@ -45,6 +50,8 @@ export function createApp({
   uploadLimits,
   settings,
   notifyGrading = () => {},
+  createModel = defaultModelFactory({ timeoutMs: 180_000, denyDataCollection: false }),
+  aiTimeoutMs = 180_000,
 }: AppOptions) {
   const limits: UploadLimits = { ...DEFAULT_UPLOAD_LIMITS, ...uploadLimits };
   const app = express();
@@ -63,17 +70,23 @@ export function createApp({
   app.use(originCheck([appOrigin, ...corsOrigins]));
   app.use(express.json({ limit: "1mb" }));
 
-  app.use("/api/health", healthRoutes(db));
+  const settingsDeps: SettingsDeps = { fetch, ...settings };
+  app.use("/api/health", healthRoutes(db, { storage, deps: settingsDeps }));
   app.use(
     "/api/auth",
     authRoutes({ db, sessionCookie, sessionTtlMs: sessionTtlHours * 60 * 60 * 1000, secureCookies }),
   );
   app.use("/api/users", usersRoutes(db, sessionCookie));
   app.use("/api/students", studentsRoutes(db, sessionCookie));
-  const grading = { settings: { encryptionKey: settings?.encryptionKey }, notify: notifyGrading };
+  const grading: GradingDeps = {
+    settings: { encryptionKey: settings?.encryptionKey },
+    notify: notifyGrading,
+    createModel,
+    aiTimeoutMs,
+  };
   app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits, grading }));
-  app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits }));
-  app.use("/api/settings", settingsRoutes(db, sessionCookie, storage, { fetch, ...settings }));
+  app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits, grading }));
+  app.use("/api/settings", settingsRoutes(db, sessionCookie, storage, settingsDeps));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

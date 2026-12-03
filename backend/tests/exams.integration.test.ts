@@ -320,7 +320,7 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         request(app).put(path).set("Origin", ORIGIN).set("Cookie", cookies[as]!).send(body);
 
       // Sheet 2 (exam 1) is verified; reopen it first. Its five essay answers score 0.9 0.85 0.75 0.95 0.65.
-      expect((await put("/api/answer-sheets/2/answers/1/score", BUDI, { points: 0.5 })).body.error.code).toBe(
+      expect((await put("/api/answer-sheets/2/answers/1/score", BUDI, { points: 0.5, note: "Sesuai rubrik" })).body.error.code).toBe(
         "ANSWER_SHEET_VERIFIED",
       );
       await patch("/api/answer-sheets/2", BUDI, { verification_status: "pending" });
@@ -329,7 +329,7 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
       const before = (await get("/api/answer-sheets/2", BUDI)).body.data;
       const totalPoints = before.answers.reduce((sum: number, a: { points: number }) => sum + a.points, 0);
 
-      const scored = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 1 });
+      const scored = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 1, note: "Sesuai rubrik" });
       expect(scored.status).toBe(200);
       const answer = scored.body.data.answers.find((a: { question_id: number }) => a.question_id === 5);
       expect(answer).toMatchObject({ score: 0.65, lecturer_score: 1, lecturer_scored_at: expect.any(String) });
@@ -341,11 +341,23 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
       expect(reset.body.data.answers.find((a: { question_id: number }) => a.question_id === 5).lecturer_score).toBeNull();
       expect(reset.body.data.score).toBe(Number((((0.9 + 0.85 + 0.75 + 0.95 + 0.65) / totalPoints) * 100).toFixed(2)));
 
-      expect((await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 2 })).body.error.code).toBe(
+      expect((await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 2, note: "Sesuai rubrik" })).body.error.code).toBe(
         "SCORE_ABOVE_POINTS",
       );
-      expect((await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 0.123 })).status).toBe(400);
-      expect((await put("/api/answer-sheets/6/answers/11/score", BUDI, { points: 1 })).status).toBe(404);
+      expect((await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 0.123, note: "Sesuai rubrik" })).status).toBe(400);
+      expect((await put("/api/answer-sheets/6/answers/11/score", BUDI, { points: 1, note: "Sesuai rubrik" })).status).toBe(404);
+
+      // A score needs a reason; resetting to the pipeline's score does not.
+      const noNote = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 1 });
+      expect([noNote.status, noNote.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+      const blankNote = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 1, note: "   " });
+      expect(blankNote.status).toBe(400);
+      const noted = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 0.5, note: "Jawaban kurang lengkap" });
+      expect(noted.body.data.answers.find((a: { question_id: number }) => a.question_id === 5).lecturer_note).toBe(
+        "Jawaban kurang lengkap",
+      );
+      const cleared = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: null });
+      expect(cleared.body.data.answers.find((a: { question_id: number }) => a.question_id === 5).lecturer_note).toBeNull();
     });
 
     it("lets a lecturer score an answer whose pipeline score was cleared by a correction", async () => {
@@ -355,7 +367,7 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
       await patch("/api/answer-sheets/4", BUDI, { verification_status: "pending" });
       const corrected = await put("/api/answer-sheets/4/answers/6", BUDI, { student_answer_text: "Array berurutan." });
       expect(corrected.body.data.score).toBeNull();
-      const scored = await put("/api/answer-sheets/4/answers/6/score", BUDI, { points: 0.5 });
+      const scored = await put("/api/answer-sheets/4/answers/6/score", BUDI, { points: 0.5, note: "Sesuai rubrik" });
       expect(scored.body.data.score).toBe(Number((((0.5 + 0.95 + 1 + 1 + 0.7) / 5) * 100).toFixed(2)));
     });
 
@@ -387,9 +399,16 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
       // Other answers keep the pipeline's scores.
       expect(first.body.data.answers[0].score).toBe(0.8);
 
-      // A second correction keeps the original OCR text; blank text means unanswered.
-      const second = await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: "   " });
-      expect(second.body.data.answers[1]).toMatchObject({ student_answer_text: null, original_answer_text: ocrText });
+      // A second correction keeps the original OCR text.
+      const second = await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: "Normalisasi." });
+      expect(second.body.data.answers[1]).toMatchObject({ student_answer_text: "Normalisasi.", original_answer_text: ocrText });
+
+      // Blank and over-long texts are refused.
+      for (const text of ["", "   ", "x".repeat(10_001)]) {
+        const bad = await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: text });
+        expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+      }
+      expect((await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: "x".repeat(10_000) })).status).toBe(200);
 
       expect((await put("/api/answer-sheets/3/answers/11", BUDI, { student_answer_text: "x" })).body.error.code).toBe(
         "QUESTION_NOT_FOUND",
@@ -405,6 +424,20 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
   });
 
   describe("students", () => {
+    it("lets only admins add a student, with a unique NIM", async () => {
+      const post = (as: string, body: object) =>
+        request(app).post("/api/students").set("Origin", ORIGIN).set("Cookie", cookies[as]!).send(body);
+      const student = { student_id: "250001", name: "Mahasiswa Baru", study_program: "Informatika", enrollment_year: 2025 };
+      expect((await post(BUDI, student)).status).toBe(403);
+      const created = await post(ADMIN, student);
+      expect(created.status).toBe(201);
+      expect(created.body.data).toEqual(student);
+      expect((await post(ADMIN, student)).body.error.code).toBe("STUDENT_EXISTS");
+      expect((await post(ADMIN, { ...student, student_id: "25/0001" })).status).toBe(400);
+      expect((await post(ADMIN, { student_id: "250002" })).status).toBe(400);
+      await pool.query("DELETE FROM students WHERE student_id = '250001'");
+    });
+
     it("lists students without their email addresses", async () => {
       const res = await get("/api/students", BUDI);
       expect(res.status).toBe(200);

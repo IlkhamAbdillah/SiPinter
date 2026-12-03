@@ -47,6 +47,13 @@ const messages: Record<string, string> = {
   AI_PROVIDER_KEY_UNREADABLE: "API key provider AI tidak bisa dibuka. Admin perlu mengisi ulang API key di Pengaturan.",
   EXAM_HAS_NO_ANSWER_KEY: "Unggah kunci jawaban untuk semua soal sebelum menilai.",
   NOTHING_TO_GRADE: "Tidak ada lembar jawaban yang menunggu penilaian.",
+  INVALID_PDF: "File PDF rusak dan tidak bisa dibuka. Pindai atau ekspor ulang PDF-nya.",
+  SHEETS_NOT_VERIFIABLE: "Sebagian lembar belum bisa diverifikasi, jadi tidak ada yang diubah.",
+  GRADING_IN_PROGRESS: "Lembar sedang dinilai AI.",
+  STUDENT_EXISTS: "NIM ini sudah terdaftar.",
+  EMAIL_TAKEN: "Email sudah dipakai akun lain.",
+  QUESTION_PAPER_MISSING: "Unggah PDF soal terlebih dahulu.",
+  EXTRACTION_FAILED: "AI gagal membaca PDF soal. Coba lagi atau isi lewat CSV.",
 };
 
 /** Why grading one sheet failed (`grading_error`), in Indonesian. */

@@ -38,7 +38,8 @@ export interface FileStorage {
 }
 
 /** Key of the object written by `check()`. */
-export const CONNECTIVITY_PROBE_KEY = "_connectivity/probe.txt";
+// Inside `exams/`: the EC2 role (SiPinterEC2S3Role) may only write below that prefix.
+export const CONNECTIVITY_PROBE_KEY = "exams/_connectivity/probe.txt";
 
 export const storageUnavailable = () =>
   new HttpError(502, "STORAGE_UNAVAILABLE", "File storage is unavailable, please try again later");

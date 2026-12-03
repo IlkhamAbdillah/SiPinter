@@ -1,5 +1,5 @@
 import type { Queryable } from "../../config/database.js";
-import type { AnswerSheetSummary, SheetAnswer, VerificationStatus } from "./answer-sheets.types.js";
+import { REVIEW_CONFIDENCE, type AnswerSheetSummary, type SheetAnswer, type VerificationStatus } from "./answer-sheets.types.js";
 
 const SUMMARY_COLUMNS = `
   s.answer_sheet_id, s.exam_id, s.student_id, st.name AS student_name, s.verification_status,
@@ -54,13 +54,19 @@ export async function listSheetAnswers(db: Queryable, sheetId: number, examId: n
   const { rows } = await db.query<SheetAnswer>(
     `SELECT q.question_id, q.question_number, q.question_type, q.question_text, q.points::float8 AS points,
             k.correct_answer, a.answer_id, a.student_answer_text, a.score, a.similarity,
-            a.lecturer_score, a.lecturer_scored_at, a.original_answer_text, a.corrected_at, a.grading_note
+            a.lecturer_score, a.lecturer_scored_at, a.lecturer_note, a.original_answer_text, a.corrected_at,
+            a.grading_note, a.ocr_confidence, a.confirmed_at,
+            -- Graded answers the lecturer has not looked at yet that were blank or read with low confidence.
+            (s.grading_status = 'graded' AND a.answer_id IS NOT NULL
+               AND a.confirmed_at IS NULL AND a.corrected_at IS NULL AND a.lecturer_score IS NULL
+               AND (a.student_answer_text IS NULL OR a.ocr_confidence < $3)) AS needs_review
        FROM questions q
+       JOIN answer_sheets s ON s.answer_sheet_id = $1
        LEFT JOIN answer_keys k ON k.question_id = q.question_id
        LEFT JOIN answers a ON a.question_id = q.question_id AND a.answer_sheet_id = $1
       WHERE q.exam_id = $2
       ORDER BY q.question_number`,
-    [sheetId, examId],
+    [sheetId, examId, REVIEW_CONFIDENCE],
   );
   return rows;
 }
@@ -107,6 +113,7 @@ export async function correctAnswer(db: Queryable, sheetId: number, questionId: 
             grading_note = NULL,
             lecturer_score = NULL,
             lecturer_scored_at = NULL,
+            lecturer_note = NULL,
             corrected_at = now()`,
     [sheetId, questionId, text],
   );
@@ -126,16 +133,57 @@ export async function setCodeScore(
   );
 }
 
-/** The lecturer's score for one answer (fraction of the question's points), or null to fall back to the pipeline's. */
-export async function setLecturerScore(db: Queryable, sheetId: number, questionId: number, score: number | null) {
+/**
+ * The lecturer's score for one answer (fraction of the question's points) with the reason for it,
+ * or null (and no note) to fall back to the pipeline's.
+ */
+export async function setLecturerScore(
+  db: Queryable,
+  sheetId: number,
+  questionId: number,
+  score: number | null,
+  note: string | null,
+) {
   await db.query(
-    `INSERT INTO answers (answer_sheet_id, question_id, lecturer_score, lecturer_scored_at)
-     VALUES ($1, $2, $3, CASE WHEN $3::float8 IS NULL THEN NULL ELSE now() END)
+    `INSERT INTO answers (answer_sheet_id, question_id, lecturer_score, lecturer_scored_at, lecturer_note)
+     VALUES ($1, $2, $3, CASE WHEN $3::float8 IS NULL THEN NULL ELSE now() END, $4)
      ON CONFLICT (answer_sheet_id, question_id) DO UPDATE
         SET lecturer_score = EXCLUDED.lecturer_score,
-            lecturer_scored_at = EXCLUDED.lecturer_scored_at`,
-    [sheetId, questionId, score],
+            lecturer_scored_at = EXCLUDED.lecturer_scored_at,
+            lecturer_note = EXCLUDED.lecturer_note`,
+    [sheetId, questionId, score, note],
   );
+}
+
+/** The lecturer confirms every OCR text of the sheet as read correctly. Returns how many answers changed. */
+export async function confirmAnswers(db: Queryable, sheetId: number): Promise<number> {
+  const { rowCount } = await db.query(
+    "UPDATE answers SET confirmed_at = now() WHERE answer_sheet_id = $1 AND confirmed_at IS NULL",
+    [sheetId],
+  );
+  return rowCount ?? 0;
+}
+
+export type VerifyCandidate = {
+  answer_sheet_id: number;
+  student_id: string;
+  verification_status: VerificationStatus;
+  grading_status: string;
+  has_score: boolean;
+};
+
+/** The listed sheets of the exam, locked for a bulk verification. */
+export async function lockSheetsForVerify(db: Queryable, examId: number, sheetIds: number[]): Promise<VerifyCandidate[]> {
+  const { rows } = await db.query<VerifyCandidate>(
+    `SELECT s.answer_sheet_id, s.student_id, s.verification_status, s.grading_status,
+            EXISTS (SELECT 1 FROM scores sc WHERE sc.answer_sheet_id = s.answer_sheet_id) AS has_score
+       FROM answer_sheets s
+      WHERE s.exam_id = $1 AND s.answer_sheet_id = ANY($2::int[])
+      ORDER BY s.answer_sheet_id
+        FOR UPDATE OF s`,
+    [examId, sheetIds],
+  );
+  return rows;
 }
 
 /**
@@ -269,7 +317,8 @@ export async function clearGrading(db: Queryable, sheetId: number): Promise<void
     `UPDATE answer_sheets
         SET grading_status = CASE WHEN grading_status IN ('queued', 'processing') THEN grading_status ELSE 'not_graded' END,
             grading_error = NULL,
-            graded_at = NULL
+            graded_at = NULL,
+            grading_skip_ocr = false
       WHERE answer_sheet_id = $1`,
     [sheetId],
   );

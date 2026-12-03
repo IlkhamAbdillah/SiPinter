@@ -133,6 +133,14 @@ export type SheetAnswer = {
   corrected_at: string | null;
   /** The AI's short reason for `score`. */
   grading_note: string | null;
+  /** The lecturer's reason for `lecturer_score`. */
+  lecturer_note: string | null;
+  /** How sure the AI was of the OCR text (0–1); null when unknown. */
+  ocr_confidence: number | null;
+  /** When the lecturer confirmed the OCR text ("Konfirmasi semua"). */
+  confirmed_at: string | null;
+  /** Blank or low-confidence answer the lecturer has not reviewed yet. */
+  needs_review: boolean;
 };
 
 export type AnswerSheetDetail = AnswerSheet & {
@@ -143,4 +151,6 @@ export type AnswerSheetDetail = AnswerSheet & {
 export type UploadReport = {
   uploaded: { answer_sheet_id: number; student_id: string; filename: string; replaced: boolean }[];
   skipped: { filename: string; code: string; message: string }[];
+  /** Sheets that went straight into the grading queue (an AI provider is active and the key is complete). */
+  grading_queued: number;
 };
