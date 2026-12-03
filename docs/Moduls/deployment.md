@@ -240,4 +240,37 @@ docker compose build                 # build image backend dan frontend dari sou
 
 `docker compose up` di lokal butuh `.env.production` dan database dengan TLS (aturan `NODE_ENV=production`). Untuk development sehari-hari tetap gunakan `npm run dev` ([Cara Menjalankan Proyek](how-to-run.html)).
 
+## 8. Pindah dari database testing ke production
+
+Tujuannya memulai production dengan database baru yang bersih: skema lengkap dan daftar mahasiswa, tanpa ujian percobaan. Database lama **tidak diubah**, jadi bisa kembali kapan saja. Urutan SQL dan migrasinya sudah dicoba di PostgreSQL lokal, tetapi **belum dijalankan di RDS**. Perkirakan backend berhenti sebentar di langkah 6.
+
+1. **Snapshot RDS**: konsol AWS → RDS → instance → *Actions* → *Take snapshot*. Tunggu sampai *Available*.
+2. **Siapkan koneksi** di EC2. Nilainya diketik tanpa tampil dan tidak masuk riwayat shell. Pakai role pemilik (bukan `sipinter_app`), tanpa `sslmode`:
+   ```bash
+   cd /opt/sipinter
+   read -rs OLD_URL    # postgres://<owner>:<password>@<endpoint>:5432/<database-lama>
+   read -rs NEW_URL    # sama, tetapi berakhiran /sipinter_production
+   db() { docker run --rm -i postgres:17-alpine "$@"; }    # samakan versi mayor dengan RDS
+   db psql "$OLD_URL?sslmode=require" -c "CREATE DATABASE sipinter_production"
+   ```
+3. **Buat tabel** di database baru:
+   ```bash
+   docker compose run --rm -T --no-deps -e MIGRATION_DATABASE_URL="$NEW_URL" backend node dist/db/migrate.js < /dev/null
+   ```
+4. **Salin daftar mahasiswa** dan mulai ID ujian dari 1000:
+   ```bash
+   db pg_dump "$OLD_URL?sslmode=require" --data-only --table=students | db psql "$NEW_URL?sslmode=require" -v ON_ERROR_STOP=1
+   db psql "$NEW_URL?sslmode=require" -c "ALTER TABLE exams ALTER COLUMN exam_id RESTART WITH 1000"
+   ```
+   Langkah ID ini penting selama bucket S3-nya sama: file disimpan di `exams/exam-<id>/`, dan menghapus ujian menghapus seluruh folder itu. Tanpa langkah ini, ujian baru nomor 1 memakai folder ujian lama nomor 1.
+5. **User aplikasi**: jalankan `backend/database/scripts/create-app-user.sql` pada `sipinter_production` (lihat README bagian AWS RDS) dengan **nama baru**, mis. `sipinter_prod_app`. Role berlaku untuk seluruh instance, jadi nama lama akan gagal dengan `role already exists`.
+6. **Arahkan backend**: cadangkan dengan `cp -p .env.production .env.production.testing`, lalu ubah `DATABASE_URL` (user baru) **dan** `MIGRATION_DATABASE_URL` (pemilik) ke `sipinter_production`. Jika hanya satu yang diubah, deploy berikutnya memigrasi database yang salah. Kemudian:
+   ```bash
+   docker compose up -d --force-recreate --wait backend && docker compose exec -T nginx nginx -s reload
+   ```
+7. **Buat admin** (bagian 2 langkah 8), login, buat akun dosen, lalu isi ulang AI provider di **Pengaturan**. Pengaturan dan akun tidak ikut disalin.
+8. **Periksa**: `/api/health/db` menjawab `up`, jumlah mahasiswa sama dengan database lama, dan satu lembar data demo bisa diunggah serta dinilai. Tutup shell agar `OLD_URL` dan `NEW_URL` hilang.
+
+**Kembali ke database lama**: `cp -p .env.production.testing .env.production`, lalu ulangi perintah di langkah 6. Data yang dibuat di database baru tidak ikut. Hapus database lama hanya setelah production dipakai tanpa masalah dan tim setuju.
+
 [Kembali ke beranda](../index.html)

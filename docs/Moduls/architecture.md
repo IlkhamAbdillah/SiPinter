@@ -61,11 +61,11 @@ Prinsip utama:
 | Komponen | Teknologi | Tanggung jawab | Status |
 | --- | --- | --- | --- |
 | **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload, Penilaian dengan koreksi OCR dan nilai dosen, Rekapitulasi + unduh CSV; dashboard masih placeholder) |
-| **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil) |
+| **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sudah (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil, penilaian otomatis, pengaturan AI) |
 | **AI provider** | Model vision-language lewat API: OpenRouter, OpenAI, lokal (Ollama/vLLM, OpenAI-compatible); Claude dan Gemini baru bisa diatur, belum dipakai menilai | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | **Sudah** (pengaturan di halaman Pengaturan, tombol "Penilaian otomatis" di halaman ujian) |
 | **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (nanti juga hasil proses: gambar, log) | Sudah (PDF soal & lembar jawaban) |
 | **Database** | PostgreSQL di AWS RDS (lokal: Docker) | Data pengguna, metadata pekerjaan koreksi, hasil penilaian dan laporan | Sudah (skema, migrasi, seed) |
-| **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTP; HTTPS belum) |
+| **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTPS aktif; HTTP dialihkan ke HTTPS) |
 
 Model yang dipakai saat ini: **`nvidia/nemotron-3.5-super-vl:free`** lewat **OpenRouter**. Satu model mengerjakan OCR tulisan tangan sekaligus penilaian, sehingga tidak perlu AI service Python terpisah. Provider dan model bisa diganti dari halaman Pengaturan tanpa mengubah kode.
 
@@ -217,7 +217,7 @@ Format respons dan daftar kode error: [Dokumentasi API › Dasar](api.html#dasar
 - **`features/<nama>/`** berisi komponen, skema, dan tipe khusus fitur tersebut, agar halaman di `app/` tetap tipis.
 - **Rewrite** di `next.config.ts` meneruskan `/api/*` ke Express saat development, sehingga cookie sesi tetap first-party dan CORS tidak diperlukan.
 
-Saat ini halaman login/logout sudah terhubung ke API. Halaman dashboard, ujian, soal, lembar jawaban, dan hasil masih berupa tampilan statis yang belum memanggil API.
+Halaman login/logout, ujian, soal, penilaian, rekapitulasi, dan pengaturan sudah terhubung ke API. Dashboard masih menampilkan data contoh.
 
 ## 8. Database (PostgreSQL)
 
@@ -308,9 +308,9 @@ Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
 | 5 | Autentikasi & otorisasi | Selesai |
 | 6 | API inti: ujian, soal, kunci jawaban, lembar jawaban, hasil, upload S3 | Selesai |
 | 7 | Fondasi frontend (layout, API client, login) | Sebagian |
-| 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Sebagian (halaman Ujian + upload selesai; penilaian/hasil belum) |
-| – | Penilaian otomatis (backend → AI provider) | Belum (pengaturan provider sudah) |
-| 9 | Integration & end-to-end testing | Belum |
-| 10 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Sebagian (Docker, Nginx, CI/CD sudah; HTTPS dan backup belum) |
+| 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Sebagian (Ujian, Soal, Penilaian, dan Rekapitulasi selesai; dashboard masih data contoh, manajemen akun belum ada) |
+| – | Penilaian otomatis (backend → AI provider) | Selesai (OpenRouter, OpenAI, self-hosted) |
+| 9 | Integration & end-to-end testing | Sebagian (integration test di CI; end-to-end masih manual, UAT belum) |
+| 10 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Sebagian (Docker, Nginx, CI/CD, dan HTTPS sudah; backup belum) |
 
 [Kembali ke beranda](../index.html)

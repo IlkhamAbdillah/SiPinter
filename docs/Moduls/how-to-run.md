@@ -185,7 +185,9 @@ npm run dev:web    # hanya frontend
 
 **Cara browser mencapai API:** browser selalu memanggil `localhost:3000/api/...`. Next.js meneruskannya ke Express di `localhost:4000`. Karena browser hanya melihat satu origin, cookie sesi tetap aman dan CORS tidak diperlukan.
 
-> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions`), **Penilaian** (`/answer-sheets/[id]`: PDF lembar jawaban di samping jawaban hasil OCR yang bisa dikoreksi dosen, tab per tipe soal dengan nilai dosen per soal untuk isian/uraian, verifikasi) dan **Rekapitulasi** (`/results`) sudah terhubung ke API. Dashboard masih data contoh statis. Nilai baru muncul setelah pipeline penilaian (backend → AI provider) tersedia; data seed sudah berisi contoh nilai.
+> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions`), **Penilaian** (`/answer-sheets/[id]`: PDF lembar jawaban di samping jawaban hasil OCR yang bisa dikoreksi dosen, tab per tipe soal dengan nilai dosen per soal untuk isian/uraian, verifikasi) dan **Rekapitulasi** (`/results`) sudah terhubung ke API. Dashboard masih data contoh statis. Nilai muncul setelah lembar dinilai lewat **Penilaian otomatis (AI)** di halaman ujian (butuh AI provider aktif di Pengaturan) atau diisi dosen; data seed sudah berisi contoh nilai.
+
+**Data demo siap pakai:** di halaman **Daftar Ujian**, bagian *Coba dengan data demo*, unduh soal (PDF), kunci jawaban (CSV), dan lembar jawaban (ZIP). Buat ujian dengan kode `demosipinter`, centang semua format soal, lalu unggah ketiganya di halaman ujian. Kode ini hanya bisa dipakai satu ujian; hapus ujian demo lama untuk mengulang. Isinya buatan (`ml/demo/make_demo_files.py`).
 
 Mencoba upload lembar jawaban dengan data seed (mahasiswa NIM `01`–`99` tersedia): buka ujian, lihat kodenya (mis. `basdat2026`), lalu unggah `basdat2026_01.pdf` atau ZIP `basdat2026.zip` berisi `basdat2026_01.pdf`, `basdat2026_02.pdf`, ... Nama file wajib mengikuti pola ini; isinya harus PDF sungguhan.
 

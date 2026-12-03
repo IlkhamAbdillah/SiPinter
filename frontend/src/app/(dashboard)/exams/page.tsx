@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CreateExamDialog } from "@/features/exams/components/create-exam-dialog";
+import { DemoFilesCard } from "@/features/exams/components/demo-files-card";
 import { buttonColors, buttonVariants } from "@/components/layout/Button";
 import { Badge, formatDate } from "@/features/exams/components/ui";
 import type { Exam } from "@/features/exams/types/exam";
@@ -105,6 +106,8 @@ export default async function ExamsPage() {
           </li>
         ))}
       </ul>
+
+      <DemoFilesCard />
     </div>
   );
 }

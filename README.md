@@ -103,13 +103,14 @@ Error tak terduga selalu dikembalikan sebagai `500 INTERNAL_ERROR` tanpa detail 
 | `GET /api/answer-sheets/:sheetId/file` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF lembar jawaban |
 | `GET /api/answer-sheets/:sheetId` | Lembar jawaban: semua soal ujian, jawaban mahasiswa, dan nilai |
 | `PATCH /api/answer-sheets/:sheetId` | `{ verification_status: "pending" \| "verified" }` — hanya lembar yang sudah dinilai yang bisa `verified` |
+| `GET` / `POST` / `DELETE /api/exams/:examId/grading` | Status, mulai, atau hentikan penilaian otomatis |
 | `DELETE /api/answer-sheets/:sheetId` | Hapus lembar jawaban beserta jawaban, nilai, dan PDF-nya |
 
 Aturan data ujian:
 
 - Dosen hanya bisa melihat dan mengubah ujian miliknya (beserta soal dan lembar jawabannya). Admin bisa mengakses semua ujian. Ujian milik orang lain dijawab `404`, sama seperti ujian yang tidak ada.
 - `question_type`: `multiple_choice`, `short_answer`, atau `essay` (menentukan cara penilaian). `verification_status`: `pending` (belum ditinjau dosen) atau `verified`. Keduanya juga dijaga `CHECK` constraint di migrasi `0003`.
-- Jawaban (`answers`) dan nilai (`scores`) hanya bisa dibaca lewat API. Keduanya nanti ditulis oleh pipeline penilaian (backend memanggil AI provider), bukan dikirim dari browser.
+- Jawaban (`answers`) dan nilai (`scores`) hanya bisa dibaca lewat API. Keduanya ditulis oleh pipeline penilaian (backend memanggil AI provider); dosen bisa mengoreksi teks dan nilai per soal.
 - `exam_code`: 3–30 huruf kecil/angka, tanpa `_`, unik di seluruh sistem. Nama file upload lembar jawaban diawali kode ini.
 - `question_types`: format soal yang dicentang saat membuat ujian; soal hanya boleh bertipe ini. Setiap soal punya bobot `points` (default 1).
 - `file_path` / `question_paper_path` (lokasi PDF di S3) tidak pernah dikirim ke client; API hanya memberi `has_file` / `question_paper` dan URL presigned berumur pendek.
@@ -176,6 +177,6 @@ Saat menyiapkan RDS:
 
 ## Status
 
-Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan), kode ujian + format soal + bobot, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, halaman frontend Ujian (daftar, tambah, edit, detail dengan tiga upload dan daftar mahasiswa).
+Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan), kode ujian + format soal + bobot, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, halaman frontend Ujian, Soal, Penilaian, Rekapitulasi (unduh CSV), dan Pengaturan, penilaian otomatis lewat AI provider (OCR, skor, alasan), data demo yang bisa diunduh dari Daftar Ujian, serta HTTPS di <https://sipinter.ilkham.my.id>.
 
-Belum: penilaian otomatis (backend mengirim lembar jawaban ke AI provider untuk OCR + penilaian), penulisan jawaban & nilai oleh pipeline, halaman frontend penilaian/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.
+Belum: penilaian dengan provider Claude/Gemini, data asli di dashboard, halaman frontend manajemen akun, dan dokumentasi backup. Langkah pindah database testing ke production: [Deployment § 8](docs/Moduls/deployment.md#8-pindah-dari-database-testing-ke-production).

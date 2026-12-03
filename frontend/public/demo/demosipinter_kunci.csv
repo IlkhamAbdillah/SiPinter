@@ -1,0 +1,7 @@
+﻿nomor;tipe;pertanyaan;kunci_jawaban;bobot;kata_kunci
+1;pilgan;Perintah SQL untuk mengambil data dari tabel adalah ... A. INSERT B. SELECT C. UPDATE D. DELETE E. CREATE;B;1;
+2;pilgan;Kolom yang mengidentifikasi setiap baris secara unik disebut ... A. Primary key B. Foreign key C. Index D. View E. Trigger;A;1;
+3;pilgan;Struktur data yang menerapkan prinsip FIFO adalah ... A. Stack B. Tree C. Graph D. Queue E. Heap;D;1;
+4;isian;Apa kepanjangan dari SQL?;Structured Query Language;2;structured, query, language
+5;uraian;Jelaskan perbedaan primary key dan foreign key.;Primary key mengidentifikasi setiap baris secara unik di tabelnya sendiri dan tidak boleh kosong, sedangkan foreign key adalah kolom yang merujuk ke primary key tabel lain untuk membentuk relasi.;5;unik, merujuk, tabel lain, relasi
+6;uraian;Apa tujuan normalisasi basis data?;Normalisasi bertujuan mengurangi redundansi data dan mencegah anomali saat insert, update, dan delete.;5;redundansi, anomali
