@@ -177,4 +177,4 @@ Saat menyiapkan RDS:
 
 Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan), kode ujian + format soal + bobot, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, halaman frontend Ujian (daftar, tambah, edit, detail dengan tiga upload dan daftar mahasiswa).
 
-Belum: penilaian otomatis (backend mengirim lembar jawaban ke AI provider untuk OCR + penilaian), penulisan jawaban & nilai oleh pipeline, halaman frontend penilaian/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.
+Belum: penilaian otomatis dengan provider `anthropic`/`gemini`, halaman frontend manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.

@@ -22,9 +22,9 @@ export function AnswerCorrectionList({ sheet }: { sheet: AnswerSheetDetail }) {
         <Alert tone="warning">Ujian ini belum punya soal. Unggah CSV kunci jawaban di halaman ujian.</Alert>
       ) : (
         sheet.answers.map((answer) => (
-          // Remount after a save so the editor starts from the saved text.
+          // Remount after a save or a grading run so the editor starts from the stored text.
           <AnswerEditor
-            key={`${answer.question_id}-${answer.corrected_at ?? ""}`}
+            key={`${answer.question_id}-${answer.corrected_at ?? ""}-${answer.student_answer_text ?? ""}`}
             sheetId={sheet.answer_sheet_id}
             sheetGraded={sheet.score !== null}
             answer={answer}

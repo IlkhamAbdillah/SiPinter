@@ -226,6 +226,8 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         has_file: true,
         original_filename: null,
         file_uploaded_at: null,
+        grading_status: "idle",
+        grading_error: null,
         score: 88.5,
         // Earlier tests add an unanswered multiple-choice question to exam 1.
         type_scores: { essay: 88.5, multiple_choice: null },

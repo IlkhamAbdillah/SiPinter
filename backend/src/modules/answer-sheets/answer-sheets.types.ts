@@ -4,6 +4,9 @@ import type { QuestionType } from "../questions/questions.types.js";
 export const VERIFICATION_STATUSES = ["pending", "verified"] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
+/** Progress of the background grading job. Matches the CHECK constraint in migration 0008. */
+export type GradingStatus = "idle" | "queued" | "running" | "failed";
+
 export type AnswerSheetSummary = {
   answer_sheet_id: number;
   exam_id: number;
@@ -15,6 +18,9 @@ export type AnswerSheetSummary = {
   /** Name of the uploaded file as the lecturer saw it. */
   original_filename: string | null;
   file_uploaded_at: string | null;
+  grading_status: GradingStatus;
+  /** Why the last grading attempt failed (a code), only while `grading_status` is `failed`. */
+  grading_error: string | null;
   /** 0–100, or null until the sheet has been graded. */
   score: number | null;
   /**
@@ -40,6 +46,8 @@ export type SheetAnswer = {
   score: number | null;
   /** Semantic similarity to the answer key (0–1) from the pipeline; short answer and essay only. */
   similarity: number | null;
+  /** The model's explanation for `score`, or null while ungraded. */
+  reasoning: string | null;
   /** The lecturer's score as a fraction of `points` (0–1); overrides `score` when set. */
   lecturer_score: number | null;
   lecturer_scored_at: string | null;

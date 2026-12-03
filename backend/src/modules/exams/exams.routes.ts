@@ -7,6 +7,7 @@ import { requireAuth } from "../../middlewares/auth.js";
 import { validate } from "../../middlewares/validate.js";
 import { answerKeyRoutes } from "../answer-key/answer-key.routes.js";
 import { examAnswerSheetsRoutes } from "../answer-sheets/answer-sheets.routes.js";
+import type { GradingService } from "../grading/grading.service.js";
 import { questionsRoutes } from "../questions/questions.routes.js";
 import { findExamSummary, listExams } from "./exams.repository.js";
 import {
@@ -26,9 +27,9 @@ import {
   replaceQuestionPaper,
 } from "./exams.service.js";
 
-export type ExamsDeps = { db: Database; sessionCookie: string; storage: FileStorage; limits: UploadLimits };
+export type ExamsDeps = { db: Database; sessionCookie: string; storage: FileStorage; limits: UploadLimits; grading: GradingService };
 
-export function examsRoutes({ db, sessionCookie, storage, limits }: ExamsDeps): Router {
+export function examsRoutes({ db, sessionCookie, storage, limits, grading }: ExamsDeps): Router {
   const router = Router();
   router.use(requireAuth(db, sessionCookie));
 
@@ -97,7 +98,7 @@ export function examsRoutes({ db, sessionCookie, storage, limits }: ExamsDeps): 
 
   router.use("/:examId/questions", questionsRoutes(db));
   router.use("/:examId/answer-key", answerKeyRoutes(db, limits));
-  router.use("/:examId/answer-sheets", examAnswerSheetsRoutes(db, { storage, limits }));
+  router.use("/:examId/answer-sheets", examAnswerSheetsRoutes(db, { storage, limits, grading }));
 
   return router;
 }

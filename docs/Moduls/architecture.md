@@ -62,7 +62,7 @@ Prinsip utama:
 | --- | --- | --- | --- |
 | **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload, Penilaian dengan koreksi OCR dan nilai dosen, Rekapitulasi + unduh CSV; dashboard masih placeholder) |
 | **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil) |
-| **AI provider** | Model vision-language lewat API: lokal (Ollama/vLLM, OpenAI-compatible), Claude, OpenAI, Gemini | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | Pengaturan provider **sudah** (halaman Pengaturan); pemanggilan untuk penilaian **belum** |
+| **AI provider** | Model vision-language lewat API: lokal (Ollama/vLLM, OpenAI-compatible), Claude, OpenAI, Gemini | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | **Sudah** untuk `self_hosted` (Ollama, vLLM, OpenRouter) dan `openai`; `anthropic`/`gemini` baru pengaturannya |
 | **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (nanti juga hasil proses: gambar, log) | Sudah (PDF soal & lembar jawaban) |
 | **Database** | PostgreSQL di AWS RDS (lokal: Docker) | Data pengguna, metadata pekerjaan koreksi, hasil penilaian dan laporan | Sudah (skema, migrasi, seed) |
 | **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTP; HTTPS belum) |
@@ -75,9 +75,9 @@ Model yang dipakai saat ini: **Qwen2.5-VL 7B** (`qwen2.5vl:7b`) di server Ollama
 | --- | --- | --- |
 | 1 | Dosen membuat ujian (judul, kode, format soal), mengunggah PDF soal, kunci jawaban (CSV dari template), dan lembar jawaban (PDF/ZIP) melalui frontend. | **Sudah** |
 | 2 | Backend menyimpan metadata di PostgreSQL dan file PDF di S3. | **Sudah** (`POST /api/exams/:examId/answer-sheets/upload`) |
-| 3 | Backend mengubah halaman PDF menjadi gambar dan mengirimnya, bersama soal dan kunci jawaban, ke AI provider aktif. | Belum |
-| 4 | Model membaca jawaban mahasiswa (OCR) dan memberi skor per soal. | Belum |
-| 5 | Backend menyimpan jawaban dan skor di PostgreSQL (`answers`, `scores`). | Tabel **sudah**; pemanggilan model **belum** |
+| 3 | Dosen menekan **Nilai otomatis**. Backend mengubah tiap halaman PDF menjadi gambar dan mengirimnya bersama daftar soal (tanpa kunci) ke AI provider aktif. | **Sudah** (`POST /api/answer-sheets/:sheetId/grade`) |
+| 4 | Model membaca jawaban (OCR), lalu menilai tiap isian/uraian terhadap kunci: skor, kemiripan, alasan. Pilihan ganda dicocokkan langsung oleh backend. | **Sudah** |
+| 5 | Backend menyimpan jawaban dan skor di PostgreSQL (`answers`, `scores`). | **Sudah** |
 | 6 | Frontend menampilkan hasil koreksi; dosen meninjau dan menandai lembar jawaban `verified`. | API **sudah** (`GET/PATCH /api/answer-sheets/:sheetId`); halaman frontend **belum** |
 
 Status lembar jawaban (`verification_status`):
@@ -92,7 +92,7 @@ Lembar jawaban hanya bisa `verified` jika sudah memiliki nilai.
 
 ## 4. Pipeline AI
 
-Berjalan di backend (rencana), memakai provider aktif dari halaman Pengaturan:
+Berjalan di backend (`backend/src/modules/grading/`), memakai provider aktif dari halaman Pengaturan. Lembar dinilai satu per satu lewat antrean di memori; jika server restart, penilaian yang belum selesai ditandai gagal (`INTERRUPTED`) dan bisa dimulai lagi:
 
 ```text
 PDF (dari S3) ─▶ PDF → gambar ─▶ AI provider (model vision-language) ─▶ Simpan
@@ -172,6 +172,7 @@ Kode dikelompokkan per domain di `backend/src/modules/`:
 | `answer-key` | Template dan impor kunci jawaban dari CSV |
 | `answer-sheets` | Lembar jawaban, upload PDF/ZIP ke S3, jawaban, nilai, verifikasi |
 | `settings` | Khusus admin: pengaturan AI provider (API key terenkripsi AES-256-GCM lewat `lib/secret-box.ts`) dan tes konektivitas database, S3, AI provider |
+| `grading` | Penilaian otomatis: PDF → gambar, OCR, skor + alasan, antrean |
 
 File upload: `lib/upload.ts` menulis body `multipart/form-data` ke folder sementara (tidak ditahan di RAM) dan mengecek jenis file dari isinya; `lib/zip.ts` membongkar ZIP dengan batas jumlah dan ukuran (proteksi zip bomb); `lib/storage.ts` adalah antarmuka `FileStorage` dengan implementasi `S3Storage` (produksi dan S3 mock lokal) dan `InMemoryStorage` (test). Upload ke S3 dulu, lalu transaksi database; jika database gagal, object S3 dihapus lagi.
 
@@ -258,6 +259,7 @@ Semua foreign key memakai `ON DELETE CASCADE`: menghapus ujian ikut menghapus so
 | `backend/database/migrations/0005_answer_scores_and_corrections.sql` | Skor per jawaban (`answers.score`, 0–1) dan koreksi OCR oleh dosen (`original_answer_text`, `corrected_at`) |
 | `backend/database/migrations/0006_lecturer_scores.sql` | Nilai dosen per jawaban (`lecturer_score`, `lecturer_scored_at`) dan kemiripan semantik dari pipeline (`similarity`) |
 | `backend/database/migrations/0007_ai_provider_settings.sql` | Tabel `ai_provider_settings` (provider, model, base URL, API key terenkripsi, provider aktif) |
+| `backend/database/migrations/0008_auto_grading.sql` | Alasan skor (`answers.reasoning`) dan status penilaian (`answer_sheets.grading_status`, `grading_error`) |
 | `backend/database/seeds/0001_dev_data.sql` | 3 akun, 10 mahasiswa, 3 ujian, 15 soal + kunci, 6 lembar jawaban + jawaban + nilai |
 
 - Migrasi dijalankan berurutan, masing-masing dalam satu transaksi, dan dicatat di tabel `schema_migrations` beserta checksum. **File migrasi yang sudah diterapkan tidak boleh diubah**; perubahan skema selalu lewat file baru.
@@ -309,7 +311,7 @@ Langkah menyiapkan EC2 dan secret GitHub: [Deployment ke EC2](deployment.html).
 | 6 | API inti: ujian, soal, kunci jawaban, lembar jawaban, hasil, upload S3 | Selesai |
 | 7 | Fondasi frontend (layout, API client, login) | Sebagian |
 | 8 | Fitur frontend (ujian, soal, lembar jawaban, hasil) | Sebagian (halaman Ujian + upload selesai; penilaian/hasil belum) |
-| – | Penilaian otomatis (backend → AI provider) | Belum (pengaturan provider sudah) |
+| – | Penilaian otomatis (backend → AI provider) | Sudah (`self_hosted`, `openai`) |
 | 9 | Integration & end-to-end testing | Belum |
 | 10 | Deployment (Docker, Nginx, CI/CD ke EC2, HTTPS, backup) | Sebagian (Docker, Nginx, CI/CD sudah; HTTPS dan backup belum) |
 

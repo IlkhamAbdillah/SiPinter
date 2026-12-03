@@ -9,6 +9,7 @@ import { originCheck } from "./middlewares/origin-check.js";
 import { answerSheetsRoutes } from "./modules/answer-sheets/answer-sheets.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { examsRoutes } from "./modules/exams/exams.routes.js";
+import { GradingService } from "./modules/grading/grading.service.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { settingsRoutes } from "./modules/settings/settings.routes.js";
 import type { SettingsDeps } from "./modules/settings/settings.service.js";
@@ -30,6 +31,8 @@ export type AppOptions = {
   uploadLimits?: Partial<UploadLimits>;
   /** Admin settings: encryption key for stored API keys, outbound fetch (tests). */
   settings?: Partial<SettingsDeps>;
+  /** Background grading; built from the options above unless given (tests). */
+  grading?: GradingService;
 };
 
 export function createApp({
@@ -42,6 +45,7 @@ export function createApp({
   storage = new UnconfiguredStorage(),
   uploadLimits,
   settings,
+  grading = new GradingService(db, storage, { fetch, ...settings }),
 }: AppOptions) {
   const limits: UploadLimits = { ...DEFAULT_UPLOAD_LIMITS, ...uploadLimits };
   const app = express();
@@ -67,8 +71,8 @@ export function createApp({
   );
   app.use("/api/users", usersRoutes(db, sessionCookie));
   app.use("/api/students", studentsRoutes(db, sessionCookie));
-  app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits }));
-  app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits }));
+  app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits, grading }));
+  app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits, grading }));
   app.use("/api/settings", settingsRoutes(db, sessionCookie, storage, { fetch, ...settings }));
 
   app.use(notFoundHandler);

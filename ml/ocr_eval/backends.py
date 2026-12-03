@@ -55,6 +55,10 @@ class OpenAICompatibleBackend:
 
     def transcribe(self, sample: Sample, extra_params: dict[str, Any] | None = None) -> str:
         params = {"max_tokens": MAX_TOKENS_BY_KIND.get(sample.kind, 4096), **self.params, **(extra_params or {})}
+        # Both the preset and the guard's retry may set extra_body: keep both.
+        extra_body = {**self.params.get("extra_body", {}), **(extra_params or {}).get("extra_body", {})}
+        if extra_body:
+            params["extra_body"] = extra_body
         content: list[dict[str, Any]] = [
             {"type": "image_url", "image_url": {"url": image_data_url(sample.image)}}
         ]

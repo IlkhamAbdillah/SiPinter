@@ -3,6 +3,7 @@ import { createPool } from "./config/database.js";
 import { getEnv } from "./config/env.js";
 import { S3Storage, UnconfiguredStorage } from "./lib/storage.js";
 import { MB } from "./lib/upload.js";
+import { failInterruptedJobs } from "./modules/grading/grading.repository.js";
 
 const env = getEnv();
 const pool = createPool(env);
@@ -28,6 +29,14 @@ const app = createApp({
   settings: { encryptionKey: env.SETTINGS_ENCRYPTION_KEY },
 });
 if (!env.SETTINGS_ENCRYPTION_KEY) console.warn("[api] SETTINGS_ENCRYPTION_KEY is not set: AI provider API keys cannot be saved");
+
+// Before listening, so a job queued by a new request is never mistaken for an old one.
+await failInterruptedJobs(pool)
+  .then((count) => count > 0 && console.warn(`[grading] ${count} interrupted job(s) marked as failed`))
+  .catch((error: unknown) => {
+    // The API still starts without a database (health checks report it).
+    console.error("[grading] could not clean up interrupted jobs:", error instanceof Error ? error.message : error);
+  });
 
 const server = app.listen(env.PORT, () => {
   console.log(`[api] listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);

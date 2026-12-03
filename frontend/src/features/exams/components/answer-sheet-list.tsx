@@ -3,15 +3,26 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { buttonColors, buttonVariants } from "@/components/layout/Button";
+import { Button, buttonColors, buttonVariants } from "@/components/layout/Button";
+import { isGrading, useGradingRefresh } from "@/features/grading/use-grading-refresh";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
-import { errorMessage } from "../messages";
+import { errorMessage, gradingErrorMessage } from "../messages";
 import type { AnswerSheet } from "../types/exam";
 import { Alert, Badge, Card, CardHeading, formatDateTime } from "./ui";
 
 function status(sheet: AnswerSheet, hasQuestions: boolean) {
+  if (sheet.grading_status === "queued")
+    return <Badge tone="neutral">Dalam antrean</Badge>;
+  if (sheet.grading_status === "running")
+    return <Badge tone="info">Sedang dinilai...</Badge>;
+  if (sheet.grading_status === "failed")
+    return (
+      <span title={gradingErrorMessage(sheet.grading_error)}>
+        <Badge tone="warning">Penilaian gagal</Badge>
+      </span>
+    );
   if (sheet.verification_status === "verified")
     return <Badge tone="success">Terverifikasi · {sheet.score}</Badge>;
   if (sheet.score !== null)
@@ -24,15 +35,40 @@ function status(sheet: AnswerSheet, hasQuestions: boolean) {
 
 /** The students whose answer sheets were uploaded for this exam. */
 export function AnswerSheetList({
+  examId,
   sheets,
   hasQuestions,
 }: {
+  examId: number;
   sheets: AnswerSheet[];
   hasQuestions: boolean;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
+
+  const [starting, setStarting] = useState(false);
+  useGradingRefresh(sheets.some(isGrading));
+  const gradable = sheets.filter(
+    (sheet) =>
+      sheet.has_file &&
+      sheet.score === null &&
+      sheet.verification_status === "pending" &&
+      !isGrading(sheet),
+  ).length;
+
+  async function gradeAll() {
+    setError(null);
+    setStarting(true);
+    try {
+      await apiClient.post(`/api/exams/${examId}/answer-sheets/grade`);
+      router.refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setStarting(false);
+    }
+  }
 
   async function remove(sheet: AnswerSheet) {
     if (
@@ -62,7 +98,17 @@ export function AnswerSheetList({
           id="students-heading"
           title="Mahasiswa yang akan dinilai"
         />
-        <Badge tone="info">{sheets.length} mahasiswa</Badge>
+        <div className="flex items-center gap-2">
+          <Badge tone="info">{sheets.length} mahasiswa</Badge>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={gradeAll}
+            disabled={starting || !hasQuestions || gradable === 0}
+          >
+            {starting ? "Memulai..." : `Nilai otomatis (${gradable})`}
+          </Button>
+        </div>
       </div>
       {error && (
         <div className="mt-3">

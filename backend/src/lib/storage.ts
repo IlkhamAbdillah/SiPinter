@@ -24,6 +24,8 @@ export type PresignOptions = {
  */
 export interface FileStorage {
   putFile(key: string, localPath: string, size: number, contentType: string): Promise<void>;
+  /** The whole object in memory (an uploaded PDF, limited by UPLOAD_MAX_PDF_MB). */
+  getObject(key: string): Promise<Buffer>;
   deleteObjects(keys: string[]): Promise<void>;
   deletePrefix(prefix: string): Promise<void>;
   /** A short-lived URL the browser can open directly. */
@@ -71,6 +73,14 @@ export class S3Storage implements FileStorage {
         }),
       ),
     );
+  }
+
+  async getObject(key: string): Promise<Buffer> {
+    return this.call("get", async () => {
+      const { Body } = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      if (!Body) throw new Error("EmptyBody");
+      return Buffer.from(await Body.transformToByteArray());
+    });
   }
 
   async check(): Promise<void> {
@@ -152,6 +162,9 @@ export class UnconfiguredStorage implements FileStorage {
   async putFile(): Promise<void> {
     this.fail();
   }
+  async getObject(): Promise<Buffer> {
+    this.fail();
+  }
   async deleteObjects(keys: string[]): Promise<void> {
     // Nothing can have been stored, so there is nothing to delete.
     if (keys.length > 0) console.warn(`[storage] not configured; skipped deleting ${keys.length} object(s)`);
@@ -174,6 +187,12 @@ export class InMemoryStorage implements FileStorage {
   async putFile(key: string, localPath: string, _size: number, contentType: string): Promise<void> {
     this.failIfFailing();
     this.objects.set(key, { body: await readFile(localPath), contentType });
+  }
+  async getObject(key: string): Promise<Buffer> {
+    this.failIfFailing();
+    const object = this.objects.get(key);
+    if (!object) throw storageUnavailable();
+    return object.body;
   }
   async deleteObjects(keys: string[]): Promise<void> {
     this.failIfFailing();

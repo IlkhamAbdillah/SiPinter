@@ -3,7 +3,8 @@ import type { AnswerSheetSummary, SheetAnswer, VerificationStatus } from "./answ
 
 const SUMMARY_COLUMNS = `
   s.answer_sheet_id, s.exam_id, s.student_id, st.name AS student_name, s.verification_status,
-  (s.file_path IS NOT NULL) AS has_file, s.original_filename, s.file_uploaded_at, sc.score,
+  (s.file_path IS NOT NULL) AS has_file, s.original_filename, s.file_uploaded_at,
+  s.grading_status, s.grading_error, sc.score,
   COALESCE((
     SELECT json_object_agg(t.question_type, t.score)
       FROM (
@@ -52,7 +53,7 @@ export async function findAnswerSheet(
 export async function listSheetAnswers(db: Queryable, sheetId: number, examId: number): Promise<SheetAnswer[]> {
   const { rows } = await db.query<SheetAnswer>(
     `SELECT q.question_id, q.question_number, q.question_type, q.question_text, q.points::float8 AS points,
-            k.correct_answer, a.answer_id, a.student_answer_text, a.score, a.similarity,
+            k.correct_answer, a.answer_id, a.student_answer_text, a.score, a.similarity, a.reasoning,
             a.lecturer_score, a.lecturer_scored_at, a.original_answer_text, a.corrected_at
        FROM questions q
        LEFT JOIN answer_keys k ON k.question_id = q.question_id
@@ -103,6 +104,7 @@ export async function correctAnswer(db: Queryable, sheetId: number, questionId: 
             student_answer_text = EXCLUDED.student_answer_text,
             score = NULL,
             similarity = NULL,
+            reasoning = NULL,
             lecturer_score = NULL,
             lecturer_scored_at = NULL,
             corrected_at = now()`,
@@ -219,7 +221,8 @@ export async function setSheetFile(
 ): Promise<void> {
   await db.query(
     `UPDATE answer_sheets
-        SET file_path = $2, original_filename = $3, file_size_bytes = $4, file_uploaded_at = now()
+        SET file_path = $2, original_filename = $3, file_size_bytes = $4, file_uploaded_at = now(),
+            grading_status = 'idle', grading_error = NULL
       WHERE answer_sheet_id = $1`,
     [sheetId, file.key, file.filename, file.size],
   );

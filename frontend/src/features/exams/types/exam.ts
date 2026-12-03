@@ -73,6 +73,10 @@ export type AnswerSheet = {
   has_file: boolean;
   original_filename: string | null;
   file_uploaded_at: string | null;
+  /** Progress of the background grading job. */
+  grading_status: "idle" | "queued" | "running" | "failed";
+  /** Error code of the last attempt while `grading_status` is `failed`. */
+  grading_error: string | null;
   /** 0–100, null until graded. */
   score: number | null;
   /** 0–100 per question type the exam has questions of; null while ungraded. */
@@ -92,6 +96,8 @@ export type SheetAnswer = {
   score: number | null;
   /** Semantic similarity to the answer key (0–1) from the pipeline. */
   similarity: number | null;
+  /** The model's explanation for `score`. */
+  reasoning: string | null;
   /** The lecturer's score as a fraction of `points` (0–1); wins over `score`. */
   lecturer_score: number | null;
   lecturer_scored_at: string | null;

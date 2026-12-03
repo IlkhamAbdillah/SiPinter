@@ -5,6 +5,7 @@ import { deleteQuietly, type FileStorage } from "../../lib/storage.js";
 import { receiveUpload, type UploadLimits } from "../../lib/upload.js";
 import { requireAuth } from "../../middlewares/auth.js";
 import { validate } from "../../middlewares/validate.js";
+import type { GradingService } from "../grading/grading.service.js";
 import { FILE_URL_TTL_SECONDS, getAccessibleExam } from "../exams/exams.service.js";
 import { deleteAnswerSheet, findSheetFile, listAnswerSheets } from "./answer-sheets.repository.js";
 import {
@@ -31,13 +32,13 @@ import {
 } from "./answer-sheets.service.js";
 import { uploadAnswerSheets } from "./answer-sheets.upload.js";
 
-type FileDeps = { storage: FileStorage; limits: UploadLimits };
+type FileDeps = { storage: FileStorage; limits: UploadLimits; grading: GradingService };
 
 /**
  * Mounted at `/api/exams/:examId/answer-sheets`, behind `requireAuth`.
  * The list doubles as the exam's results: each sheet carries its score.
  */
-export function examAnswerSheetsRoutes(db: Database, { storage, limits }: FileDeps): Router {
+export function examAnswerSheetsRoutes(db: Database, { storage, limits, grading }: FileDeps): Router {
   const router = Router({ mergeParams: true });
 
   router.get("/", validate({ params: examSheetsParamsSchema }), async (_req, res) => {
@@ -76,11 +77,17 @@ export function examAnswerSheetsRoutes(db: Database, { storage, limits }: FileDe
     }
   });
 
+  // Grades every sheet with a file and no score yet, in the background; poll the list for progress.
+  router.post("/grade", validate({ params: examSheetsParamsSchema }), async (_req, res) => {
+    const { examId } = res.locals.validated!.params as { examId: number };
+    res.status(202).json({ data: { queued: await grading.gradeExam(examId, res.locals.user!) } });
+  });
+
   return router;
 }
 
 /** Mounted at `/api/answer-sheets`. */
-export function answerSheetsRoutes(db: Database, sessionCookie: string, { storage }: FileDeps): Router {
+export function answerSheetsRoutes(db: Database, sessionCookie: string, { storage, grading }: FileDeps): Router {
   const router = Router();
   router.use(requireAuth(db, sessionCookie));
 
@@ -115,6 +122,13 @@ export function answerSheetsRoutes(db: Database, sessionCookie: string, { storag
       res.json({ data: await setVerificationStatus(db, sheetId, verification_status, res.locals.user!) });
     },
   );
+
+  // Reads and grades the sheet's PDF in the background (again, if it was graded before).
+  router.post("/:sheetId/grade", validate({ params: sheetParamsSchema }), async (_req, res) => {
+    const { sheetId } = res.locals.validated!.params as { sheetId: number };
+    await grading.gradeSheet(sheetId, res.locals.user!);
+    res.status(202).json({ data: await getAnswerSheetDetail(db, sheetId, res.locals.user!) });
+  });
 
   // The lecturer's correction of one answer's OCR text. Clears that answer's score and the sheet's score.
   router.put(

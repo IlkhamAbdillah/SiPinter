@@ -13,6 +13,7 @@ import {
 } from "./ai-providers.js";
 import {
   type AiProviderRow,
+  findActiveProviderRow,
   findProviderRow,
   listProviderRows,
   saveProviderRow,
@@ -180,6 +181,42 @@ export async function probeStoredProvider(
     };
   }
   return probeProvider(deps.fetch, provider, { baseUrl, apiKey, model });
+}
+
+export type ResolvedProvider = {
+  provider: AiProvider;
+  model: string;
+  baseUrl: string;
+  apiKey: string | null;
+};
+
+/** The active provider with its decrypted key, or null when none is usable. Server-side use only. */
+export async function resolveActiveProvider(
+  db: Queryable,
+  deps: SettingsDeps,
+): Promise<ResolvedProvider | null> {
+  const row = await findActiveProviderRow(db);
+  if (!row?.model || missingFields(row).length > 0) return null;
+  let apiKey: string | null = null;
+  if (row.api_key_encrypted) {
+    if (!deps.encryptionKey) return null;
+    try {
+      apiKey = decryptSecret(
+        deps.encryptionKey,
+        row.api_key_encrypted,
+        keyContext(row.provider),
+      );
+    } catch {
+      // SETTINGS_ENCRYPTION_KEY changed since the API key was saved.
+      return null;
+    }
+  }
+  return {
+    provider: row.provider,
+    model: row.model,
+    baseUrl: (row.base_url ?? DEFAULT_BASE_URLS[row.provider])!,
+    apiKey,
+  };
 }
 
 function missingFields(

@@ -69,9 +69,9 @@ export function QuestionTypeReview({
         </Alert>
       )}
       {answers.map((answer) => (
-        // Remount after a save so the input starts from the saved score.
+        // Remount after a save or a grading run so the input starts from the stored score.
         <ScoredQuestion
-          key={`${answer.question_id}-${answer.lecturer_scored_at ?? ""}-${answer.lecturer_score ?? ""}`}
+          key={`${answer.question_id}-${answer.lecturer_scored_at ?? ""}-${answer.lecturer_score ?? ""}-${answer.score ?? ""}`}
           sheetId={sheetId}
           answer={answer}
           locked={locked}
@@ -307,7 +307,23 @@ function ScoredQuestion({
               }}
             />
           </div>
-          {similarity === null && (
+          {answer.reasoning && (
+            <div className="mt-3">
+              <p
+                className="font-inter-bold text-[11px]"
+                style={{ color: extendedColor.text.primary }}
+              >
+                Alasan skor sistem
+              </p>
+              <p
+                className="mt-1 whitespace-pre-wrap font-inter-regular text-[11px] leading-[1.55]"
+                style={{ color: extendedColor.text.secondary }}
+              >
+                {answer.reasoning}
+              </p>
+            </div>
+          )}
+          {similarity === null && answer.score === null && (
             <p
               className="mt-2 font-inter-regular text-[11px]"
               style={{ color: extendedColor.text.secondary }}

@@ -65,6 +65,31 @@ PRESETS: dict[str, Preset] = {
         serve="vllm serve Qwen/Qwen3-VL-4B-Instruct --limit-mm-per-prompt '{\"image\": 1}'",
         note="General VLM; needs a 16 GB+ GPU (Kaggle T4/RunPod); Apache-2.0",
     ),
+    "qwen3-vl-4b-awq": Preset(
+        backend="openai",
+        model="cyankiwi/Qwen3-VL-4B-Instruct-AWQ-4bit",
+        prompt=TRANSCRIBE_PROMPT,
+        # 4.4 GB of weights: same squeeze as qwen3-vl-2b on an 8 GB card.
+        serve="vllm serve cyankiwi/Qwen3-VL-4B-Instruct-AWQ-4bit --limit-mm-per-prompt '{\"image\": 1}'"
+        " --max-model-len 4096 --max-num-seqs 4 --kv-cache-memory 650000000",
+        note="Qwen3-VL-4B, community AWQ 4-bit; OCR + grading in one model; fits 8 GB (4k context); Apache-2.0",
+    ),
+    "nemotron-vl-free": Preset(
+        backend="openai",
+        model="nvidia/nemotron-3.5-super-vl:free",
+        prompt=TRANSCRIBE_PROMPT,
+        # Reasoning tokens would eat the small max_tokens budget and leave an empty answer.
+        params={"extra_body": {"reasoning": {"enabled": False}}},
+        serve="hosted: --base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY",
+        note="OpenRouter free tier (20 req/min, 50 req/day below 10 credits); never send student scans",
+    ),
+    "qwen2.5-vl-7b": Preset(
+        backend="openai",
+        model="qwen2.5vl:7b",
+        prompt=TRANSCRIBE_PROMPT,
+        serve="ollama pull qwen2.5vl:7b && ollama serve  (--base-url http://<host>:11434/v1)",
+        note="Model named in docs/Moduls/architecture.md; self-hosted with Ollama; not on OpenRouter",
+    ),
     "chandra-2": Preset(
         backend="chandra",
         serve="pip install chandra-ocr && chandra_vllm",

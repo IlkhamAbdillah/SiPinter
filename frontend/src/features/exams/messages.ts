@@ -19,6 +19,11 @@ const messages: Record<string, string> = {
   ANSWER_SHEET_VERIFIED: "Lembar jawaban sudah diverifikasi. Batalkan verifikasi dulu untuk mengubahnya.",
   ANSWER_SHEET_NOT_FOUND: "Lembar jawaban tidak ditemukan.",
   ANSWER_SHEET_NOT_GRADED: "Lembar jawaban belum dinilai sehingga belum bisa diverifikasi.",
+  ANSWER_SHEET_FILE_NOT_FOUND: "PDF lembar jawaban belum diunggah.",
+  ANSWER_KEY_MISSING: "Semua soal harus punya kunci jawaban sebelum dinilai otomatis.",
+  GRADING_IN_PROGRESS: "Lembar jawaban ini sedang dinilai.",
+  AI_PROVIDER_NOT_READY: "Belum ada AI provider aktif yang siap dipakai. Minta admin memeriksa halaman Pengaturan.",
+  AI_PROVIDER_UNSUPPORTED: "Penilaian otomatis baru mendukung provider self-hosted dan OpenAI.",
   QUESTION_NOT_FOUND: "Soal tidak ditemukan di ujian ini.",
   SCORE_ABOVE_POINTS: "Nilai tidak boleh melebihi bobot soal.",
   FORBIDDEN: "Hanya admin yang boleh mengubah pengaturan ini.",
@@ -56,6 +61,27 @@ export const rowErrorMessages: Record<string, string> = {
   INVALID_POINTS: "Bobot harus angka lebih dari 0 dan paling besar 1000 (maks. 2 desimal)",
   TOO_LONG: "Isi terlalu panjang",
 };
+
+/** Why a background grading attempt failed (`grading_error`). */
+const gradingErrors: Record<string, string> = {
+  AI_UNREACHABLE: "Server AI tidak bisa dihubungi. Pastikan server menyala dan terhubung.",
+  AI_TIMEOUT: "Server AI terlalu lama menjawab.",
+  AI_AUTH_REJECTED: "API key ditolak oleh server AI.",
+  AI_RATE_LIMITED: "Batas pemakaian server AI tercapai. Coba lagi nanti.",
+  AI_HTTP_ERROR: "Server AI menjawab dengan kesalahan. Periksa nama model di Pengaturan.",
+  AI_BAD_OUTPUT: "Jawaban model AI tidak bisa dibaca.",
+  NO_ANSWERS_FOUND: "Tidak ada jawaban yang terbaca di PDF ini. Periksa file-nya, lalu coba lagi atau isi jawabannya secara manual.",
+  PDF_UNREADABLE: "PDF lembar jawaban tidak bisa dibaca.",
+  PDF_TOO_MANY_PAGES: "PDF lembar jawaban terlalu panjang (maksimal 20 halaman).",
+  INTERRUPTED: "Penilaian terhenti karena server dimulai ulang.",
+};
+
+export function gradingErrorMessage(code: string | null): string {
+  return (
+    (code && (gradingErrors[code] ?? messages[code])) ||
+    "Penilaian otomatis gagal. Silakan coba lagi."
+  );
+}
 
 export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "Terjadi kesalahan. Silakan coba lagi.";

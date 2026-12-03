@@ -375,6 +375,8 @@ Objek ringkasan lembar jawaban:
 | `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ "student_answer_text": "..." }` | `200` detail | Koreksi teks jawaban hasil OCR. Lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr) |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ "points": 4.5 }` | `200` detail | Nilai dosen untuk satu soal. Lihat [nilai dosen](#nilai-dosen-per-soal) |
+| `POST /api/answer-sheets/:sheetId/grade` | – | `202` detail | Menilai (ulang) satu lembar di latar belakang. Lihat [penilaian otomatis](#penilaian-otomatis) |
+| `POST /api/exams/:examId/answer-sheets/grade` | – | `202` `{ "queued": 12 }` | Mengantrekan semua lembar yang punya file dan belum bernilai |
 | `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban, nilai, dan PDF-nya di S3 |
 
 Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian beserta bobot (`points`) dan kunci jawabannya (`correct_answer`, `null` jika belum ada); untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`. `score` per jawaban adalah bagian dari bobot soal yang diberikan pipeline (0–1, mis. `0.8` dari bobot 5 = 4 poin), `null` jika belum dinilai. `similarity` adalah kemiripan semantik dengan kunci jawaban dari pipeline (0–1, untuk isian dan uraian). `lecturer_score` adalah nilai dosen dalam bentuk yang sama (0–1) dan menggantikan `score` saat dihitung; `lecturer_scored_at` waktu nilai itu ditetapkan. `original_answer_text` berisi teks OCR sebelum koreksi pertama dosen dan `corrected_at` waktu koreksi terakhir (keduanya `null` jika belum pernah dikoreksi).
@@ -416,6 +418,15 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
 ```
 
 Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `404 ANSWER_SHEET_FILE_NOT_FOUND`, `409 ANSWER_SHEET_EXISTS` (mahasiswa sudah punya lembar jawaban di ujian ini), `422 UNKNOWN_STUDENT` (NIM tidak ada), `409 ANSWER_SHEET_NOT_GRADED` (verifikasi sebelum ada nilai), `400 VALIDATION_ERROR`.
+
+### Penilaian otomatis
+
+Kedua endpoint `grade` langsung menjawab `202`; pantau `grading_status` di ringkasan lembar: `idle`, `queued`, `running`, atau `failed` (dengan kode di `grading_error`, mis. `AI_UNREACHABLE`, `AI_RATE_LIMITED`, `AI_BAD_OUTPUT`, `NO_ANSWERS_FOUND`, `INTERRUPTED`).
+
+- Hasil per soal: `student_answer_text`, `score` (0–1), `similarity` (perkiraan model, 0–1), dan `reasoning` (alasan skor). Pilihan ganda dicocokkan tanpa model.
+- Soal yang tidak dijawab mendapat `0`. Jika tidak ada satu pun jawaban terbaca, penilaian gagal (`NO_ANSWERS_FOUND`), bukan bernilai 0.
+- Teks yang sudah dikoreksi dosen tidak dibaca ulang; teks itu yang dinilai. `lecturer_score` tidak pernah ditimpa.
+- `409`: `ANSWER_KEY_MISSING`, `AI_PROVIDER_NOT_READY`, `AI_PROVIDER_UNSUPPORTED` (baru `self_hosted` dan `openai`), `GRADING_IN_PROGRESS`, `ANSWER_SHEET_VERIFIED`. `404`: `ANSWER_SHEET_FILE_NOT_FOUND`.
 
 ### Koreksi jawaban hasil OCR
 

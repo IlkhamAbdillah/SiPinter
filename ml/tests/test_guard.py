@@ -105,3 +105,8 @@ def test_max_tokens_follow_sample_kind(monkeypatch):
     backend.transcribe(sample("page"), extra_params=guard.RETRY_PARAMS)
     assert sent["max_tokens"] == 4096
     assert sent["extra_body"] == {"repetition_penalty": 1.1}
+
+    # The retry must not drop the preset's own extra_body (e.g. reasoning switched off).
+    backend.params = {"extra_body": {"reasoning": {"enabled": False}}}
+    backend.transcribe(sample("page"), extra_params=guard.RETRY_PARAMS)
+    assert sent["extra_body"] == {"reasoning": {"enabled": False}, "repetition_penalty": 1.1}

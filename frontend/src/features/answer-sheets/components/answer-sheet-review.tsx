@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/layout/Button";
-import { errorMessage } from "@/features/exams/messages";
+import { errorMessage, gradingErrorMessage } from "@/features/exams/messages";
 import { Alert, Badge, TabButton } from "@/features/exams/components/ui";
 import {
   type AnswerSheet,
@@ -14,6 +14,7 @@ import {
   type QuestionType,
   questionTypeTabLabels,
 } from "@/features/exams/types/exam";
+import { isGrading, useGradingRefresh } from "@/features/grading/use-grading-refresh";
 import { apiClient } from "@/lib/api-client";
 import { extendedColor } from "@/utils/extendedColor";
 
@@ -43,6 +44,28 @@ export function AnswerSheetReview({
     sheet.answers.some((answer) => answer.question_type === type),
   );
   const verified = sheet.verification_status === "verified";
+
+  const [starting, setStarting] = useState(false);
+  const grading = isGrading(sheet);
+  useGradingRefresh(grading);
+
+  async function startGrading() {
+    if (
+      sheet.score !== null &&
+      !window.confirm("Nilai ulang lembar ini? Skor sistem akan diganti; nilai dan koreksi dosen tetap.")
+    )
+      return;
+    setError(null);
+    setStarting(true);
+    try {
+      await apiClient.post(`/api/answer-sheets/${sheet.answer_sheet_id}/grade`);
+      router.refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setStarting(false);
+    }
+  }
 
   async function toggleVerification() {
     setError(null);
@@ -122,11 +145,25 @@ export function AnswerSheetReview({
           <Badge tone={verified ? "success" : "warning"}>
             {verified ? "Terverifikasi" : "Menunggu verifikasi"}
           </Badge>
-          <span className="ml-auto text-xs">
+          <span className="ml-auto flex gap-2 text-xs">
+            <Button
+              variant="outline"
+              onClick={startGrading}
+              disabled={starting || grading || verified || !sheet.has_file}
+              title={sheet.has_file ? undefined : "PDF lembar jawaban belum diunggah"}
+            >
+              {sheet.grading_status === "queued"
+                ? "Dalam antrean..."
+                : grading || starting
+                  ? "Sedang dinilai..."
+                  : sheet.score === null
+                    ? "Nilai otomatis"
+                    : "Nilai ulang"}
+            </Button>
             <Button
               variant={verified ? "outline" : "primary"}
               onClick={toggleVerification}
-              disabled={verifying || (!verified && sheet.score === null)}
+              disabled={verifying || grading || (!verified && sheet.score === null)}
               title={
                 !verified && sheet.score === null
                   ? "Lembar jawaban harus dinilai dulu"
@@ -138,6 +175,9 @@ export function AnswerSheetReview({
           </span>
         </div>
         {error && <Alert tone="error">{error}</Alert>}
+        {sheet.grading_status === "failed" && (
+          <Alert tone="error">{gradingErrorMessage(sheet.grading_error)}</Alert>
+        )}
       </header>
 
       <div

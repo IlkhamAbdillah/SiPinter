@@ -119,7 +119,7 @@ export default async function ExamDetailPage({
         </div>
       </Card>
 
-      <AnswerSheetList sheets={sheets} hasQuestions={exam.question_count > 0} />
+      <AnswerSheetList examId={exam.exam_id} sheets={sheets} hasQuestions={exam.question_count > 0} />
     </div>
   );
 }
