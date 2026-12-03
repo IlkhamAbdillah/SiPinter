@@ -13,7 +13,7 @@ nav_order: 1
 
 ## Project Senior Project TI
 
-## Projct Documentations
+## Project Documentation
 
 - [Modul 1 - Perumusan Masalah](Moduls/modul-1.html)
 - [Modul 2 - SDLC Pengembangan Produk](Moduls/modul-2.html)

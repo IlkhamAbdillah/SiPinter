@@ -175,17 +175,18 @@ export async function probeProvider(
   }
 
   const body = await response!.json().catch(() => null);
-  const models = (
+  const available =
     used.format === "ollama"
       ? (
           (body as { models?: { name?: unknown }[] } | null)?.models ?? []
         ).flatMap((model) =>
           typeof model.name === "string" ? [model.name] : [],
         )
-      : modelIds(provider, body)
-  ).slice(0, 200);
+      : modelIds(provider, body);
+  // Look in the whole list (OpenRouter has over 300 image models); only the answer to the browser is cut.
+  const models = available.slice(0, 200);
   const modelFound =
-    !settings.model || models.length === 0 || models.includes(settings.model);
+    !settings.model || available.length === 0 || available.includes(settings.model);
   return {
     status: "up",
     code: modelFound ? "OK" : "MODEL_NOT_FOUND",
