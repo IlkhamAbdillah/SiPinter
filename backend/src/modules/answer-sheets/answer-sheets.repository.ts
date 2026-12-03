@@ -113,6 +113,19 @@ export async function correctAnswer(db: Queryable, sheetId: number, questionId: 
   await db.query("DELETE FROM scores WHERE answer_sheet_id = $1", [sheetId]);
 }
 
+/** Score computed in code for a corrected answer (multiple choice, blank, exact short answer). */
+export async function setCodeScore(
+  db: Queryable,
+  sheetId: number,
+  questionId: number,
+  grade: { score: number; similarity: number | null },
+) {
+  await db.query(
+    "UPDATE answers SET score = $3, similarity = $4 WHERE answer_sheet_id = $1 AND question_id = $2",
+    [sheetId, questionId, grade.score, grade.similarity],
+  );
+}
+
 /** The lecturer's score for one answer (fraction of the question's points), or null to fall back to the pipeline's. */
 export async function setLecturerScore(db: Queryable, sheetId: number, questionId: number, score: number | null) {
   await db.query(
@@ -157,6 +170,24 @@ export async function insertAnswerSheet(db: Queryable, examId: number, studentId
     [examId, studentId],
   );
   return rows[0]!.answer_sheet_id;
+}
+
+/**
+ * On verification the lecturer accepts the system scores of short answers and essays as their own,
+ * so every such question shows a saved lecturer score. Multiple choice stays scored by the key.
+ */
+export async function acceptSystemScores(db: Queryable, sheetId: number): Promise<void> {
+  await db.query(
+    `UPDATE answers a
+        SET lecturer_score = a.score, lecturer_scored_at = now()
+       FROM questions q
+      WHERE q.question_id = a.question_id
+        AND a.answer_sheet_id = $1
+        AND q.question_type <> 'multiple_choice'
+        AND a.lecturer_score IS NULL
+        AND a.score IS NOT NULL`,
+    [sheetId],
+  );
 }
 
 export async function updateVerificationStatus(

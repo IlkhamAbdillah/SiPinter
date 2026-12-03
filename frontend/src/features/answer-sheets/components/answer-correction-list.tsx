@@ -58,7 +58,7 @@ function AnswerEditor({
   async function save() {
     if (
       sheetGraded &&
-      !window.confirm("Skor soal ini dan nilai akhir lembar jawaban akan dihapus sehingga perlu dinilai ulang. Simpan koreksi?")
+      !window.confirm("Pilihan ganda langsung dinilai ulang dengan kunci jawaban. Untuk isian/uraian, skor soal ini dihapus dan perlu diberi nilai dosen. Simpan koreksi?")
     ) {
       return;
     }

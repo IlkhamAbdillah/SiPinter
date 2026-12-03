@@ -26,19 +26,32 @@ function status(sheet: AnswerSheet, hasQuestions: boolean) {
       </span>
     );
   if (sheet.grading_status === "graded")
-    return <Badge tone="warning">Perlu dinilai ulang</Badge>;
+    return <Badge tone="warning">Perlu nilai dosen</Badge>;
   if (!hasQuestions)
     return <Badge tone="warning">Menunggu kunci jawaban</Badge>;
   return <Badge tone="warning">Menunggu penilaian</Badge>;
 }
 
 /** The students whose answer sheets were uploaded for this exam. */
+/** Sheets the AI can grade: with a PDF, not verified, not already queued. */
+export function canPickForGrading(sheet: AnswerSheet): boolean {
+  return (
+    sheet.has_file &&
+    sheet.verification_status !== "verified" &&
+    sheet.grading_status !== "queued" &&
+    sheet.grading_status !== "processing"
+  );
+}
+
 export function AnswerSheetList({
   sheets,
   hasQuestions,
+  selection,
 }: {
   sheets: AnswerSheet[];
   hasQuestions: boolean;
+  /** Checkboxes to pick sheets for AI grading; left out when grading is not possible. */
+  selection?: { selected: Set<number>; onChange: (next: Set<number>) => void };
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +78,16 @@ export function AnswerSheetList({
   }
 
   const cell = "px-3 py-2 text-left";
+  const pickable = sheets.filter(canPickForGrading).map((sheet) => sheet.answer_sheet_id);
+  const allPicked = pickable.length > 0 && pickable.every((id) => selection?.selected.has(id));
+  function toggle(id: number) {
+    if (!selection) return;
+    const next = new Set(selection.selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selection.onChange(next);
+  }
+  const checkboxStyle = { accentColor: extendedColor.action.primary };
   return (
     <Card labelledBy="students-heading">
       <div className="flex items-center justify-between gap-2">
@@ -95,6 +118,19 @@ export function AnswerSheetList({
                 className="border-b"
                 style={{ borderColor: extendedColor.border.default }}
               >
+                {selection && (
+                  <th className="w-8 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Pilih semua mahasiswa untuk dinilai AI"
+                      checked={allPicked}
+                      disabled={pickable.length === 0}
+                      onChange={() => selection.onChange(allPicked ? new Set() : new Set(pickable))}
+                      className="size-4 cursor-pointer disabled:cursor-not-allowed"
+                      style={checkboxStyle}
+                    />
+                  </th>
+                )}
                 <th className={cell}>NIM</th>
                 <th className={cell}>Nama</th>
                 <th className={cell}>File</th>
@@ -109,6 +145,19 @@ export function AnswerSheetList({
                   className="border-b"
                   style={{ borderColor: extendedColor.border.default }}
                 >
+                  {selection && (
+                    <td className="w-8 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Pilih ${sheet.student_id} - ${sheet.student_name} untuk dinilai AI`}
+                        checked={selection.selected.has(sheet.answer_sheet_id)}
+                        disabled={!canPickForGrading(sheet)}
+                        onChange={() => toggle(sheet.answer_sheet_id)}
+                        className="size-4 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                        style={checkboxStyle}
+                      />
+                    </td>
+                  )}
                   <td className={`${cell} font-iosevka-charon-mono-bold`}>
                     {sheet.student_id}
                   </td>

@@ -2,14 +2,17 @@ import { type Database, type Queryable, withTransaction } from "../../config/dat
 import { HttpError } from "../../lib/http-error.js";
 import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors.js";
 import { canAccessExam } from "../exams/exams.service.js";
+import { gradeWithoutModel } from "../grading/scoring.js";
 import type { PublicUser } from "../users/users.types.js";
 import {
+  acceptSystemScores,
   correctAnswer,
   findAnswerSheet,
   findAnswerText,
   insertAnswerSheet,
   lockAnswerSheet,
   recomputeSheetScore,
+  setCodeScore,
   setLecturerScore,
   listSheetAnswers,
   updateVerificationStatus,
@@ -52,7 +55,7 @@ export async function createAnswerSheet(db: Queryable, examId: number, studentId
 }
 
 export async function setVerificationStatus(
-  db: Queryable,
+  db: Database,
   sheetId: number,
   status: VerificationStatus,
   user: PublicUser,
@@ -62,7 +65,10 @@ export async function setVerificationStatus(
   if (status === "verified" && sheet.score === null) {
     throw new HttpError(409, "ANSWER_SHEET_NOT_GRADED", "Only a graded answer sheet can be verified");
   }
-  await updateVerificationStatus(db, sheetId, status);
+  await withTransaction(db, async (client) => {
+    if (status === "verified") await acceptSystemScores(client, sheetId);
+    await updateVerificationStatus(client, sheetId, status);
+  });
   return getAnswerSheetDetail(db, sheetId, user);
 }
 
@@ -80,9 +86,26 @@ export async function correctSheetAnswer(
 ): Promise<AnswerSheetDetail> {
   const sheet = await getAccessibleAnswerSheet(db, sheetId, user);
   const questions = await listSheetAnswers(db, sheetId, sheet.exam_id);
-  if (!questions.some((question) => question.question_id === questionId)) {
+  const question = questions.find((item) => item.question_id === questionId);
+  if (!question) {
     throw new HttpError(404, "QUESTION_NOT_FOUND", "Question not found");
   }
+  // Multiple choice, a blank answer and an exact short answer are scored right away in code, so a
+  // correction never needs the AI. Other answers wait for the lecturer's score.
+  const codeGrade =
+    question.correct_answer === null
+      ? null
+      : gradeWithoutModel(
+          {
+            number: question.question_number,
+            type: question.question_type,
+            text: question.question_text,
+            correctAnswer: question.correct_answer,
+            keywords: null,
+            points: question.points,
+          },
+          text,
+        );
 
   await withTransaction(db, async (client) => {
     const locked = await lockAnswerSheet(client, sheetId);
@@ -94,6 +117,8 @@ export async function correctSheetAnswer(
     // Saving the same text again must not throw away the grading.
     if ((current?.student_answer_text ?? null) === text) return;
     await correctAnswer(client, sheetId, questionId, text);
+    if (codeGrade) await setCodeScore(client, sheetId, questionId, codeGrade);
+    await recomputeSheetScore(client, sheetId, sheet.exam_id);
   });
 
   return getAnswerSheetDetail(db, sheetId, user);

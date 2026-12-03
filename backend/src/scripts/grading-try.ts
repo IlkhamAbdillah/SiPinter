@@ -206,7 +206,7 @@ function printResults(questions: GradingQuestion[], answers: Map<number, string 
       console.log(
         `  Skor    : ${grade.score.toFixed(2)} (${(grade.score * question.points).toFixed(2)}/${question.points} poin)${similarity} · ${grade.source === "ai" ? "AI" : "kode"}`,
       );
-      console.log(`  Alasan  : ${indent(grade.note)}`);
+      console.log(`  Alasan  : ${indent(grade.note ?? "-")}`);
     }
   }
 }

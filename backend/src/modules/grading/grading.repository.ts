@@ -3,14 +3,13 @@ import type { GradingStatus } from "../answer-sheets/answer-sheets.types.js";
 import type { QuestionType } from "../questions/questions.types.js";
 
 /**
- * A sheet still needs grading when it has a file, is not verified, and is either new, failed,
- * or graded but without a final score (the lecturer corrected an answer's text since).
+ * A sheet still needs grading when it has a file, is not verified, and is new or failed. A sheet
+ * the lecturer corrected afterwards stays graded: the lecturer scores the corrected answers.
  */
 const NEEDS_GRADING = `
   s.file_path IS NOT NULL
   AND s.verification_status = 'pending'
-  AND (s.grading_status IN ('not_graded', 'failed')
-       OR (s.grading_status = 'graded' AND NOT EXISTS (SELECT 1 FROM scores sc WHERE sc.answer_sheet_id = s.answer_sheet_id)))`;
+  AND s.grading_status IN ('not_graded', 'failed')`;
 
 /** Graded sheets with a score are only taken when the lecturer asks to grade everything again. */
 const CAN_REGRADE = `
@@ -61,7 +60,7 @@ export async function listSheetGradingStates(db: Queryable, examId: number): Pro
 export async function enqueueSheets(
   db: Queryable,
   examId: number,
-  { limit, regrade }: { limit: number; regrade: boolean },
+  { limit, regrade, sheetIds }: { limit: number; regrade: boolean; sheetIds?: number[] },
 ): Promise<number> {
   const { rowCount } = await db.query(
     `UPDATE answer_sheets
@@ -69,10 +68,11 @@ export async function enqueueSheets(
       WHERE answer_sheet_id IN (
         SELECT s.answer_sheet_id FROM answer_sheets s
          WHERE s.exam_id = $1 AND ${regrade ? CAN_REGRADE : NEEDS_GRADING}
+           AND ($3::int[] IS NULL OR s.answer_sheet_id = ANY($3::int[]))
          ORDER BY s.student_id
          LIMIT $2
          FOR UPDATE SKIP LOCKED)`,
-    [examId, limit],
+    [examId, limit, sheetIds ?? null],
   );
   return rowCount ?? 0;
 }
@@ -97,6 +97,7 @@ export async function cancelQueued(db: Queryable, examId: number): Promise<numbe
 export type GradingJob = {
   answer_sheet_id: number;
   exam_id: number;
+  student_id: string;
   file_path: string;
   /** Changes when the PDF is replaced; the result of an older file is thrown away. */
   file_uploaded_at: string;
@@ -114,7 +115,7 @@ export async function claimNextJob(db: Queryable): Promise<GradingJob | undefine
          ORDER BY grading_requested_at, answer_sheet_id
          LIMIT 1
          FOR UPDATE SKIP LOCKED)
-      RETURNING answer_sheet_id, exam_id, file_path, file_uploaded_at::text, grading_attempts`,
+      RETURNING answer_sheet_id, exam_id, student_id, file_path, file_uploaded_at::text, grading_attempts`,
   );
   return rows[0];
 }

@@ -58,7 +58,7 @@ describe("rule-based grading", () => {
 
   it("grades blanks, multiple choice and exact short answers without the model", () => {
     expect(gradeWithoutModel(questions[0]!, "B")).toMatchObject({ score: 1, similarity: null, source: "code" });
-    expect(gradeWithoutModel(questions[0]!, "c")).toMatchObject({ score: 0, note: "Jawaban C, kunci B." });
+    expect(gradeWithoutModel(questions[0]!, "c")).toMatchObject({ score: 0, note: null });
     expect(gradeWithoutModel(questions[0]!, "??")).toMatchObject({ score: 0 });
     expect(gradeWithoutModel(questions[1]!, " sql. ")).toMatchObject({ score: 1, similarity: 1 });
     expect(gradeWithoutModel(questions[1]!, "Structured Query Language")).toBeNull();

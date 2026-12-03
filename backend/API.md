@@ -371,7 +371,7 @@ Objek ringkasan lembar jawaban:
 | `POST /api/exams/:examId/answer-sheets/upload` | `multipart/form-data` | `201`/`200` laporan | Lihat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip) |
 | `GET /api/answer-sheets/:sheetId` | – | `200` detail | Lihat di bawah |
 | `GET /api/answer-sheets/:sheetId/file` | – | `302` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF-nya |
-| `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai |
+| `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai. Saat diverifikasi, skor sistem setiap isian/uraian yang belum punya nilai dosen disimpan sebagai `lecturer_score` (nilai akhir tidak berubah) |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ "student_answer_text": "..." }` | `200` detail | Koreksi teks jawaban hasil OCR. Lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr) |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ "points": 4.5 }` | `200` detail | Nilai dosen untuk satu soal. Lihat [nilai dosen](#nilai-dosen-per-soal) |
 | `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban, nilai, dan PDF-nya di S3 |
@@ -423,7 +423,7 @@ Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `404 ANSWER_SHEET_FIL
 
 - Jika baris jawaban belum ada (OCR tidak menemukan jawaban), baris baru dibuat.
 - Teks dari pipeline disimpan di `original_answer_text` pada koreksi pertama; koreksi berikutnya tidak menimpanya.
-- Skor sistem, kemiripan, alasan AI, dan nilai dosen untuk jawaban itu serta **nilai akhir lembar dihapus**, karena dihitung dari teks yang salah. Jawaban itu perlu dinilai ulang oleh pipeline atau diberi [nilai dosen](#nilai-dosen-per-soal); skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
+- Skor sistem, kemiripan, alasan AI, dan nilai dosen untuk jawaban itu dihapus, karena dihitung dari teks yang salah. **Tidak perlu AI lagi**: pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci langsung dinilai ulang di kode dan nilai akhir lembar dihitung ulang; jawaban lain (isian/uraian) menunggu [nilai dosen](#nilai-dosen-per-soal), dan selama itu nilai akhir lembar `null`. Skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
 - Lembar yang sudah `verified` ditolak (`409 ANSWER_SHEET_VERIFIED`); kembalikan ke `pending` dulu.
 
 Respons: `200` detail lembar jawaban. Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND` (soal bukan milik ujian lembar ini), `409 ANSWER_SHEET_VERIFIED`, `400 VALIDATION_ERROR`.
@@ -442,7 +442,7 @@ Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND`, `409 ANSWER_SHEET
 
 ## Penilaian otomatis (AI)
 
-Backend memanggil **provider AI aktif** (lihat [AI provider](#ai-provider)) langsung; tidak ada AI service terpisah. Untuk tiap lembar: PDF diambil dari S3 → tiap halaman dirender jadi gambar → model vision membaca jawaban tulisan tangan (OCR, **tanpa** melihat kunci jawaban) → pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai **di kode**; isian lain dan uraian dinilai **model** (skor 0–1, `similarity` 0–1, alasan singkat berbahasa Indonesia di `grading_note`) → nilai akhir dihitung dengan rumus yang sama seperti [nilai dosen](#nilai-dosen-per-soal). Provider yang didukung untuk penilaian: `openrouter`, `openai`, `self_hosted` (OpenAI-compatible).
+Backend memanggil **provider AI aktif** (lihat [AI provider](#ai-provider)) langsung; tidak ada AI service terpisah. Untuk tiap lembar: PDF diambil dari S3 → tiap halaman dirender jadi gambar → model vision membaca jawaban tulisan tangan (OCR, **tanpa** melihat kunci jawaban) → pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai **di kode**; isian lain dan uraian dinilai **model** (skor 0–1, `similarity` 0–1, alasan singkat berbahasa Indonesia di `grading_note`; pilihan ganda tidak diberi alasan) → halaman dibaca berurutan dan **berhenti lebih awal** begitu semua soal sudah punya jawaban (halaman kosong di akhir tidak dikirim ke AI) → nilai akhir dihitung dengan rumus yang sama seperti [nilai dosen](#nilai-dosen-per-soal). Provider yang didukung untuk penilaian: `openrouter`, `openai`, `self_hosted` (OpenAI-compatible).
 
 Penilaian berjalan **di background** (worker di proses backend, antrean = kolom `grading_status` di `answer_sheets`): request hanya memasukkan lembar ke antrean dan langsung menjawab `202`. Status lembar: `not_graded` → `queued` → `processing` → `graded` / `failed` (`grading_error` berisi kode, mis. `AI_TIMEOUT`; isi error provider tidak pernah disimpan atau dikirim).
 
@@ -454,8 +454,8 @@ Aturan yang dijaga pipeline:
 
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
-| `GET /api/exams/:examId/grading` | – | `200` ringkasan | Jumlah per status, provider aktif, alasan tidak bisa mulai (`blocked_by`), status tiap lembar. Dipoll frontend selama ada antrean |
-| `POST /api/exams/:examId/grading` | `{ "limit"?: 3, "regrade"?: false }` | `202` ringkasan + `queued_now` | Antrekan maksimal `limit` lembar (urut NIM; tanpa `limit` = semua). Default: lembar yang **perlu dinilai** (belum dinilai, gagal, atau sudah dinilai tapi nilainya hilang karena dikoreksi). `regrade: true` juga menilai ulang lembar yang sudah punya nilai |
+| `GET /api/exams/:examId/grading` | – | `200` ringkasan | Jumlah per status, provider aktif, alasan tidak bisa mulai (`blocked_by`), status tiap lembar, dan `progress`: log progres worker untuk ujian ini (terbaru dulu, maks. 40, hanya di memori sehingga kosong lagi setelah backend restart). Dipoll frontend selama ada antrean |
+| `POST /api/exams/:examId/grading` | `{ "sheet_ids"?: [8, 9], "limit"?: 3, "regrade"?: false }` | `202` ringkasan + `queued_now` | `sheet_ids`: tepat lembar yang dicentang dosen (ikut dinilai ulang walau sudah punya nilai; lembar `verified`, tanpa PDF, atau sudah di antrean dilewati). Tanpa `sheet_ids`: lembar yang **perlu dinilai** (belum dinilai atau gagal), maksimal `limit` (urut NIM); `regrade: true` juga mengambil yang sudah dinilai. Lembar yang dikoreksi dosen setelah dinilai **tidak** dihitung perlu dinilai |
 | `DELETE /api/exams/:examId/grading` | – | `200` ringkasan + `cancelled` | **Hentikan penilaian**: lembar `queued` dikeluarkan dari antrean, lembar `processing` dihentikan (worker memeriksa tiap 3 detik, membatalkan panggilan model yang sedang berjalan, dan membuang hasilnya). Lembar kembali ke status sebelum diantrekan |
 
 ```json
@@ -467,6 +467,9 @@ Aturan yang dijaga pipeline:
     "blocked_by": null,
     "sheets": [
       { "answer_sheet_id": 8, "student_id": "240001", "grading_status": "processing", "grading_error": null, "graded_at": null, "score": null }
+    ],
+    "progress": [
+      { "at": "2026-12-03T10:20:31.000Z", "student_id": "240001", "message": "Halaman 1/4 dibaca: 21 jawaban (24,5 dtk).", "tone": "info" }
     ],
     "queued_now": 3
   }

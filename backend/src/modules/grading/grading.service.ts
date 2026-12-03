@@ -1,3 +1,4 @@
+import { type ProgressEntry, progressOf } from "./grading.progress.js";
 import type { Database, Queryable } from "../../config/database.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getAccessibleExam } from "../exams/exams.service.js";
@@ -23,6 +24,8 @@ export type GradingOverview = Awaited<ReturnType<typeof gradingCounts>> & {
   /** Why grading cannot start right now (an error code), or null. */
   blocked_by: string | null;
   sheets: Awaited<ReturnType<typeof listSheetGradingStates>>;
+  /** Recent worker progress for this exam, newest first. */
+  progress: ProgressEntry[];
 };
 
 async function blocker(db: Queryable, deps: GradingDeps, examId: number) {
@@ -53,7 +56,7 @@ export async function getGradingOverview(
     listSheetGradingStates(db, examId),
     blocker(db, deps, examId),
   ]);
-  return { ...counts, provider: check.provider, blocked_by: check.code, sheets };
+  return { ...counts, provider: check.provider, blocked_by: check.code, sheets, progress: progressOf(examId) };
 }
 
 /** Queues sheets of the exam for grading by the active AI provider. Answers 409 when it cannot run. */
@@ -71,7 +74,11 @@ export async function startGrading(
   if (check.code === "EXAM_HAS_NO_ANSWER_KEY") {
     throw new HttpError(409, "EXAM_HAS_NO_ANSWER_KEY", "Every question needs an answer key before grading");
   }
-  const queued = await enqueueSheets(db, examId, { limit: input.limit ?? 1000, regrade: input.regrade });
+  const queued = await enqueueSheets(db, examId, {
+    limit: input.limit ?? 1000,
+    regrade: input.regrade || input.sheet_ids !== undefined,
+    sheetIds: input.sheet_ids,
+  });
   if (queued === 0) {
     throw new HttpError(409, "NOTHING_TO_GRADE", "No answer sheet of this exam is waiting for grading");
   }

@@ -6,34 +6,35 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/layout/Button";
 import { apiClient } from "@/lib/api-client";
 import { extendedColor } from "@/utils/extendedColor";
-import { codeMessage, errorMessage } from "../messages";
+import { codeMessage, errorMessage, gradingErrorMessage } from "../messages";
 import type { GradingOverview } from "../types/exam";
-import { Alert, Badge, Card, CardHeading, FieldLabel, Hint, inputClass, inputStyle } from "./ui";
+import { Alert, Badge, Card, CardHeading, Hint } from "./ui";
 
 const POLL_MS = 4_000;
-const DEFAULT_TRIAL = 3;
 
 /**
  * "Penilaian otomatis": queues answer sheets for the AI (OCR + grading) and follows the queue.
- * The lecturer picks how many sheets to grade first, so a trial run costs little.
+ * The lecturer ticks the students to grade in the student list (a few first, for a trial).
  */
 export function GradingCard({
   examId,
   initial,
   isAdmin,
+  selectedIds,
+  onQueued,
 }: {
   examId: number;
   initial: GradingOverview;
   isAdmin: boolean;
+  selectedIds: number[];
+  onQueued: () => void;
 }) {
   const router = useRouter();
   const [overview, setOverview] = useState(initial);
-  const [regrade, setRegrade] = useState(false);
-  const available = regrade ? overview.regradable : overview.needs_grading;
-  const [count, setCount] = useState(String(Math.min(DEFAULT_TRIAL, Math.max(available, 1))));
   const [busy, setBusy] = useState<null | "start" | "cancel">(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showLog, setShowLog] = useState(true);
 
   const running = overview.queued + overview.processing;
   const lastFinished = useRef(overview.graded + overview.failed);
@@ -46,10 +47,15 @@ export function GradingCard({
     if (running === 0) return;
     const timer = setInterval(async () => {
       try {
-        const next = await apiClient.get<GradingOverview>(`/api/exams/${examId}/grading`);
+        const next = await apiClient.get<GradingOverview>(
+          `/api/exams/${examId}/grading`,
+        );
         setOverview(next);
         const finished = next.graded + next.failed;
-        if (finished !== lastFinished.current || next.queued + next.processing === 0) {
+        if (
+          finished !== lastFinished.current ||
+          next.queued + next.processing === 0
+        ) {
           lastFinished.current = finished;
           router.refresh();
         }
@@ -60,19 +66,16 @@ export function GradingCard({
     return () => clearInterval(timer);
   }, [examId, running, router]);
 
-  const amount = Number(count);
-  const validAmount = Number.isInteger(amount) && amount >= 1 && amount <= available;
-
-  async function start(limit: number) {
+  async function start(body: { sheet_ids?: number[] }) {
     setError(null);
     setNotice(null);
     setBusy("start");
     try {
-      const result = await apiClient.post<GradingOverview & { queued_now: number }>(
-        `/api/exams/${examId}/grading`,
-        { limit, regrade },
-      );
+      const result = await apiClient.post<
+        GradingOverview & { queued_now: number }
+      >(`/api/exams/${examId}/grading`, body);
       setOverview(result);
+      onQueued();
       setNotice(`${result.queued_now} lembar masuk antrean penilaian.`);
       router.refresh();
     } catch (caught) {
@@ -83,11 +86,18 @@ export function GradingCard({
   }
 
   async function cancel() {
-    if (!window.confirm("Hentikan penilaian? Lembar yang sedang dinilai dibatalkan dan hasilnya dibuang; lembar di antrean dikeluarkan.")) return;
+    if (
+      !window.confirm(
+        "Hentikan penilaian? Lembar yang sedang dinilai dibatalkan dan hasilnya dibuang; lembar di antrean dikeluarkan.",
+      )
+    )
+      return;
     setError(null);
     setBusy("cancel");
     try {
-      const result = await apiClient.delete<GradingOverview & { cancelled: number }>(`/api/exams/${examId}/grading`);
+      const result = await apiClient.delete<
+        GradingOverview & { cancelled: number }
+      >(`/api/exams/${examId}/grading`);
       setOverview(result);
       setNotice(`Penilaian dihentikan untuk ${result.cancelled} lembar.`);
       router.refresh();
@@ -99,17 +109,18 @@ export function GradingCard({
   }
 
   const blocked = overview.blocked_by ? codeMessage(overview.blocked_by) : null;
-  const total = overview.not_graded + overview.queued + overview.processing + overview.graded + overview.failed;
+  const total =
+    overview.not_graded +
+    overview.queued +
+    overview.processing +
+    overview.graded +
+    overview.failed;
   const progressDone = overview.graded + overview.failed;
 
   return (
     <Card labelledBy="grading-heading">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <CardHeading
-          id="grading-heading"
-          title="Penilaian otomatis (AI)"
-          description="AI membaca tulisan tangan di lembar jawaban, lalu menilai. Pilihan ganda dinilai langsung dengan kunci jawaban; isian dan uraian dinilai AI. Hasilnya tetap perlu Anda periksa dan verifikasi."
-        />
+        <CardHeading id="grading-heading" title="Penilaian otomatis (AI)" />
         {overview.provider && (
           <Badge tone="info">
             {overview.provider.provider} · {overview.provider.model}
@@ -119,10 +130,16 @@ export function GradingCard({
 
       <div className="mt-3 flex flex-wrap gap-1.5">
         <Badge tone="neutral">{overview.needs_grading} perlu dinilai</Badge>
-        {overview.queued > 0 && <Badge tone="warning">{overview.queued} dalam antrean</Badge>}
-        {overview.processing > 0 && <Badge tone="warning">{overview.processing} sedang dinilai</Badge>}
+        {overview.queued > 0 && (
+          <Badge tone="warning">{overview.queued} dalam antrean</Badge>
+        )}
+        {overview.processing > 0 && (
+          <Badge tone="warning">{overview.processing} sedang dinilai</Badge>
+        )}
         <Badge tone="success">{overview.graded} selesai</Badge>
-        {overview.failed > 0 && <Badge tone="error">{overview.failed} gagal</Badge>}
+        {overview.failed > 0 && (
+          <Badge tone="error">{overview.failed} gagal</Badge>
+        )}
       </div>
 
       {running > 0 && (
@@ -145,8 +162,78 @@ export function GradingCard({
             />
           </div>
           <Hint>
-            AI sedang menilai {running} lembar. Halaman diperbarui otomatis; Anda boleh meninggalkan halaman ini.
+            AI sedang menilai {running} lembar. Halaman diperbarui otomatis;
+            Anda boleh meninggalkan halaman ini.
           </Hint>
+        </div>
+      )}
+
+      {overview.progress.length > 0 && (
+        <div className="mt-3">
+          {/* text-[11px] wrapper: globals.css sets `button { font: inherit }`. */}
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <p
+              className="font-inter-bold"
+              style={{ color: extendedColor.text.primary }}
+            >
+              Log progres
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowLog((shown) => !shown)}
+              aria-expanded={showLog}
+              aria-controls="grading-log"
+              className="cursor-pointer font-inter-regular underline-offset-2 hover:underline"
+              style={{ color: extendedColor.action.primary }}
+            >
+              {showLog
+                ? "Sembunyikan log"
+                : `Tampilkan log (${overview.progress.length})`}
+            </button>
+          </div>
+          {showLog && (
+            <ol
+              id="grading-log"
+              className="mt-1.5 max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2.5 font-inter-regular text-[11px] leading-5"
+              style={{
+                borderColor: extendedColor.border.default,
+                backgroundColor: extendedColor.surface.subtle,
+              }}
+              aria-live="polite"
+            >
+              {overview.progress.map((entry, index) => (
+                <li
+                  key={`${entry.at}-${index}`}
+                  style={{
+                    color:
+                      entry.tone === "success"
+                        ? extendedColor.status.success
+                        : entry.tone === "error"
+                          ? extendedColor.status.error
+                          : extendedColor.text.secondary,
+                  }}
+                >
+                  <span style={{ color: extendedColor.text.secondary }}>
+                    {new Date(entry.at).toLocaleTimeString("id-ID", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })}
+                  </span>{" "}
+                  <span
+                    className="font-iosevka-charon-mono-bold"
+                    style={{ color: extendedColor.text.primary }}
+                  >
+                    {entry.student_id}
+                  </span>{" "}
+                  {entry.message}
+                  {entry.code &&
+                    entry.code !== "AI_CANCELLED" &&
+                    ` ${gradingErrorMessage(entry.code)}`}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       )}
 
@@ -166,60 +253,42 @@ export function GradingCard({
       </div>
 
       {!blocked && (
-        <form
-          className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-end"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (validAmount) void start(amount);
-          }}
-        >
-          <label className="block lg:w-56" htmlFor="grading-count">
-            <FieldLabel>Jumlah lembar yang dinilai</FieldLabel>
-            <input
-              id="grading-count"
-              type="number"
-              min={1}
-              max={Math.max(available, 1)}
-              step={1}
-              value={count}
-              onChange={(event) => setCount(event.target.value)}
-              disabled={available === 0}
-              className={inputClass}
-              style={inputStyle}
-            />
-            <Hint>
-              dari {available} lembar {regrade ? "yang bisa dinilai (ulang)" : "yang perlu dinilai"}, urut NIM
-            </Hint>
-          </label>
-
-          <label
-            className="flex items-center gap-2 font-inter-regular text-xs lg:mb-6"
-            style={{ color: extendedColor.text.primary }}
+        // text-xs: globals.css sets `button { font: inherit }` outside a layer, which beats the Button's own size.
+        <div className="mt-4 flex flex-col gap-3 text-xs lg:flex-row lg:items-center">
+          <p
+            className="font-inter-regular"
+            style={{ color: extendedColor.text.secondary }}
           >
-            <input
-              type="checkbox"
-              checked={regrade}
-              onChange={(event) => setRegrade(event.target.checked)}
-              style={{ accentColor: extendedColor.action.primary }}
-            />
-            Nilai ulang juga yang sudah dinilai
-          </label>
-
-          {/* text-xs: globals.css sets `button { font: inherit }` outside a layer, which beats the Button's own size. */}
-          <div className="flex flex-wrap gap-2 text-xs lg:mb-6 lg:ml-auto">
-            <Button type="submit" variant="primary" disabled={busy !== null || !validAmount || available === 0}>
-              {busy === "start" ? "Memasukkan antrean…" : `Nilai ${validAmount ? amount : ""} lembar`}
+            {selectedIds.length > 0
+              ? `${selectedIds.length} mahasiswa dipilih. Lembar yang sudah punya nilai akan dinilai ulang.`
+              : "Centang mahasiswa di daftar di bawah untuk memilih lembar yang dinilai AI."}
+          </p>
+          <div className="flex flex-wrap gap-2 lg:ml-auto">
+            <Button
+              type="button"
+              variant="primary"
+              disabled={busy !== null || selectedIds.length === 0}
+              onClick={() => void start({ sheet_ids: selectedIds })}
+            >
+              {busy === "start"
+                ? "Memasukkan antrean…"
+                : `Nilai ${selectedIds.length || ""} lembar terpilih`}
             </Button>
-            {available > 1 && (
+            {overview.needs_grading > 0 && (
               <Button
                 type="button"
                 variant="secondary"
                 disabled={busy !== null}
                 onClick={() => {
-                  if (window.confirm(`Nilai semua ${available} lembar dengan AI?`)) void start(available);
+                  if (
+                    window.confirm(
+                      `Nilai semua ${overview.needs_grading} lembar yang belum dinilai dengan AI?`,
+                    )
+                  )
+                    void start({});
                 }}
               >
-                Nilai semua ({available})
+                Nilai semua yang belum dinilai ({overview.needs_grading})
               </Button>
             )}
             {running > 0 && (
@@ -234,7 +303,7 @@ export function GradingCard({
               </Button>
             )}
           </div>
-        </form>
+        </div>
       )}
     </Card>
   );

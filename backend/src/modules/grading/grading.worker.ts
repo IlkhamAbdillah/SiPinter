@@ -21,6 +21,7 @@ import {
 import { InvalidModelOutputError } from "./grading.schema.js";
 import type { AiCallLog, GradingQuestion } from "./grading.types.js";
 import type { ModelCallOptions } from "./model-json.js";
+import { type ProgressEntry, recordProgress } from "./grading.progress.js";
 import { mergeOcrPages, ocrPage, type OcrPage } from "./ocr.js";
 import { gradeAnswers } from "./scoring.js";
 
@@ -200,6 +201,10 @@ export class GradingWorker {
     let status: "graded" | "failed" | "discarded" = "failed";
     let errorCode: string | null = null;
     const log = (message: string) => this.options.log(`sheet ${sheetId}: ${message}`);
+    const progress = (message: string, tone: ProgressEntry["tone"] = "info", code?: string) =>
+      recordProgress(job.exam_id, { student_id: job.student_id, message, tone, ...(code && { code }) });
+    const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace(".", ",")} dtk`;
+    progress("Mulai dinilai, menyiapkan halaman PDF…");
 
     // The lecturer can stop grading at any time: the sheet leaves `processing`, the model call is aborted.
     const stop = new AbortController();
@@ -238,6 +243,7 @@ export class GradingWorker {
       const pages = await renderPdfPages(pdf, this.options.render);
       pageCount = pages.length;
       log(`started: ${pages.length} page(s), ${questions.length} question(s), ${config.provider} ${config.model}`);
+      progress(`${pages.length} halaman, ${questions.length} soal. AI mulai membaca jawaban.`);
 
       const ocrPages: OcrPage[] = [];
       for (const page of pages) {
@@ -246,6 +252,16 @@ export class GradingWorker {
         ocrPages.push(result);
         const last = calls.at(-1);
         log(`OCR page ${page.pageNumber}/${pages.length}: ${result.answers.length} answer(s)${last ? ` in ${(last.durationMs / 1000).toFixed(1)} s` : ""}`);
+        progress(
+          `Halaman ${page.pageNumber}/${pages.length} dibaca: ${result.answers.length} jawaban${last ? ` (${seconds(last.durationMs)})` : ""}.`,
+        );
+        // Every question has an answer already: the remaining pages are (nearly) empty, skip them.
+        const soFar = mergeOcrPages(ocrPages, questions).answers;
+        if (page.pageNumber < pages.length && [...soFar.values()].every((answer) => answer !== null)) {
+          log(`all ${questions.length} question(s) answered, skipping page(s) ${page.pageNumber + 1}-${pages.length}`);
+          progress(`Semua soal sudah terjawab, halaman ${page.pageNumber + 1}–${pages.length} dilewati.`);
+          break;
+        }
       }
       checkStopped();
       const merged = mergeOcrPages(ocrPages, questions);
@@ -257,6 +273,7 @@ export class GradingWorker {
         const number = numberById.get(answer.question_id);
         if (number !== undefined) toGrade.set(number, answer.student_answer_text);
       }
+      progress("Menilai jawaban isian dan uraian…");
       const grades = await gradeAnswers(model, questions, toGrade, callOptions, calls);
       checkStopped();
 
@@ -311,6 +328,11 @@ export class GradingWorker {
     }
 
     clearInterval(watcher);
+    const elapsed = seconds(performance.now() - started);
+    if (status === "graded") progress(`Selesai dinilai (${elapsed}).`, "success");
+    else if (errorCode === "AI_CANCELLED") progress("Penilaian dihentikan.", "error", errorCode);
+    else if (status === "failed") progress(`Gagal (${elapsed}).`, "error", errorCode ?? "INTERNAL_ERROR");
+    else progress("Hasil dibuang: lembar diganti atau diverifikasi saat dinilai.", "error");
     const usage = calls.reduce((total, call) => addUsage(total, call.usage), EMPTY_USAGE);
     const durationMs = Math.round(performance.now() - started);
     this.options.log(

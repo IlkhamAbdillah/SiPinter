@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/layout/Button";
 import { errorMessage } from "@/features/exams/messages";
@@ -38,16 +38,30 @@ export function AnswerSheetReview({
   const [tab, setTab] = useState<ReviewTab>("sheet");
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  // Scores typed on the Isian/Uraian tab but not saved yet; "Verifikasi nilai" saves them first.
+  const unsaved = useRef(new Map<number, number | null>());
 
   const types = QUESTION_TYPES.filter((type) =>
     sheet.answers.some((answer) => answer.question_type === type),
   );
   const verified = sheet.verification_status === "verified";
+  // Final score in points out of the exam's total points (the API stores it as 0–100).
+  const totalPoints = sheet.answers.reduce((sum, answer) => sum + answer.points, 0);
 
   async function toggleVerification() {
     setError(null);
     setVerifying(true);
     try {
+      if (!verified) {
+        for (const [questionId, points] of unsaved.current) {
+          await apiClient.put(
+            `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${questionId}/score`,
+            { points },
+          );
+        }
+        unsaved.current.clear();
+      }
+      // The API also keeps the system score of every unscored short answer/essay as the lecturer's.
       await apiClient.patch(`/api/answer-sheets/${sheet.answer_sheet_id}`, {
         verification_status: verified ? "pending" : "verified",
       });
@@ -170,7 +184,7 @@ export function AnswerSheetReview({
             value={
               sheet.score === null
                 ? "Belum dinilai"
-                : `${formatScore(sheet.score)}/100`
+                : `${formatScore((sheet.score / 100) * totalPoints)}/${formatScore(totalPoints)}`
             }
             examId={sheet.exam_id}
           />
@@ -183,8 +197,11 @@ export function AnswerSheetReview({
           answers={sheet.answers.filter(
             (answer) => answer.question_type === tab,
           )}
-          typeScore={sheet.type_scores[tab] ?? null}
           locked={verified}
+          onUnsavedChange={(questionId, points) => {
+            if (points === undefined) unsaved.current.delete(questionId);
+            else unsaved.current.set(questionId, points);
+          }}
         />
       )}
     </div>

@@ -185,7 +185,7 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
       a.grading_note,
     ]);
     expect(answers).toEqual([
-      [1, "B", 1, null, "Jawaban B sesuai kunci."],
+      [1, "B", 1, null, null],
       [2, "sql", 1, 1, "Sama dengan kunci jawaban."],
       [3, "Supaya data tidak dobel", 0.5, 0.6, "Alasan soal 3."],
     ]);
@@ -221,6 +221,12 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
     const sheet = await sheetOf("01");
     const detail = await get(`/api/answer-sheets/${sheet.answer_sheet_id}`);
     const [q1, , q3] = detail.body.data.answers as { question_id: number }[];
+    // A corrected multiple-choice answer is scored in code right away, no AI needed.
+    const mc = await send("put", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${q1!.question_id}`, {
+      student_answer_text: "c",
+    });
+    expect(mc.body.data.answers[0]).toMatchObject({ student_answer_text: "c", score: 0 });
+    expect(mc.body.data.score).not.toBeNull();
     await send("put", `/api/answer-sheets/${sheet.answer_sheet_id}/answers/${q3!.question_id}`, {
       student_answer_text: "Mengurangi redundansi",
     });
@@ -228,14 +234,17 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
     expect((await sheetOf("01")).score).toBeNull();
 
     const overview = await get(`/api/exams/${examId}/grading`);
-    expect(overview.body.data.needs_grading).toBe(2); // 01 (corrected) and 03 (failed)
+    // A corrected sheet stays graded (the lecturer scores it); only 03 (failed) needs the AI.
+    expect(overview.body.data.needs_grading).toBe(1);
 
-    expect((await send("post", `/api/exams/${examId}/grading`, { limit: 1 })).body.data.queued_now).toBe(1);
+    // Ticked by the lecturer: graded again even though it was graded before.
+    const picked = await send("post", `/api/exams/${examId}/grading`, { sheet_ids: [sheet.answer_sheet_id] });
+    expect(picked.body.data.queued_now).toBe(1);
     await gradeNext("01");
     const after = await get(`/api/answer-sheets/${sheet.answer_sheet_id}`);
     const answers = after.body.data.answers as Record<string, unknown>[];
     expect(answers[2]).toMatchObject({ student_answer_text: "Mengurangi redundansi", score: 0.5 });
-    expect(answers[0]).toMatchObject({ lecturer_score: 0, score: 1 });
+    expect(answers[0]).toMatchObject({ student_answer_text: "c", lecturer_score: 0, score: 0 });
     // The essay was graded from the corrected text.
     expect(requests.at(-1)!.prompt).toContain("Mengurangi redundansi");
     // Q1 lecturer 0, Q2 1, Q3 0.5×2 → 2/4.
@@ -244,7 +253,13 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
 
   it("never touches verified sheets and can cancel the queue", async () => {
     const sheet = await sheetOf("01");
-    expect((await send("patch", `/api/answer-sheets/${sheet.answer_sheet_id}`, { verification_status: "verified" })).status).toBe(200);
+    const verified = await send("patch", `/api/answer-sheets/${sheet.answer_sheet_id}`, { verification_status: "verified" });
+    expect(verified.status).toBe(200);
+    // Verifying keeps the system score of each short answer/essay as the lecturer's.
+    const verifiedAnswers = verified.body.data.answers as Record<string, unknown>[];
+    expect(verifiedAnswers[2]).toMatchObject({ score: 0.5, lecturer_score: 0.5 });
+    expect(verifiedAnswers[1]!.lecturer_score).toBe(verifiedAnswers[1]!.score);
+    expect(verified.body.data.score).toBe(50);
 
     const regrade = await send("post", `/api/exams/${examId}/grading`, { regrade: true });
     expect(regrade.body.data.queued_now).toBe(2); // 02 and 03, not the verified 01
@@ -306,6 +321,27 @@ describe.skipIf(!hasTestDatabase)("automatic grading (integration)", () => {
       [(await sheetOf("02")).answer_sheet_id],
     );
     expect(runs.rows[0]).toEqual({ status: "discarded", error_code: "AI_CANCELLED" });
+  });
+
+  it("skips the remaining pages once every question has an answer", async () => {
+    const res = await upload(`/api/exams/${examId}/answer-sheets/upload`, `${CODE}_02.pdf`, textPdf(["a", "", ""]), {
+      replace: "true",
+    });
+    expect(res.status).toBe(201);
+    SHEETS["02"] = [
+      { number: 1, text: "B" },
+      { number: 2, text: "sql" },
+      { number: 3, text: "Normalisasi" },
+    ];
+    await send("post", `/api/exams/${examId}/grading`, { sheet_ids: [(await sheetOf("02")).answer_sheet_id] });
+    const before = requests.length;
+    await gradeNext("02");
+    const ocrCalls = requests.slice(before).filter((req) => req.images?.length).length;
+    expect(ocrCalls).toBe(1); // pages 2 and 3 never reached the model
+    expect((await sheetOf("02")).grading_status).toBe("graded");
+    const progress = (await get(`/api/exams/${examId}/grading`)).body.data.progress as { student_id: string; message: string }[];
+    expect(progress[0]).toMatchObject({ student_id: "02", tone: "success" });
+    expect(progress.some((entry) => entry.message.includes("dilewati"))).toBe(true);
   });
 
   it("refuses when nothing is left to grade", async () => {

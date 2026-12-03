@@ -87,11 +87,19 @@ export type GradingStatus = "not_graded" | "queued" | "processing" | "graded" | 
 
 /** `GET /api/exams/:examId/grading`: the exam's grading queue at a glance. */
 export type GradingOverview = Record<GradingStatus, number> & {
-  /** New, failed, or graded but without a score (corrected since). */
+  /** New or failed. */
   needs_grading: number;
   /** Sheets that may be graded (again), verified ones excluded. */
   regradable: number;
   provider: { provider: string; model: string } | null;
+  /** Recent progress of the AI worker for this exam, newest first (kept in memory by the API). */
+  progress: {
+    at: string;
+    student_id: string;
+    message: string;
+    tone: "info" | "success" | "error";
+    code?: string;
+  }[];
   /** Error code explaining why grading cannot start, or null. */
   blocked_by: string | null;
   sheets: {

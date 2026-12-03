@@ -21,7 +21,7 @@ export type AnswerGrade = {
   /** Semantic similarity to the answer key, 0–1; null for multiple choice. */
   similarity: number | null;
   /** Short reason in Indonesian, shown to the lecturer. */
-  note: string;
+  note: string | null;
   /** `code` = decided without the model (multiple choice, exact match, blank). */
   source: "code" | "ai";
 };

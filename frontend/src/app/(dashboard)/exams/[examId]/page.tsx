@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AnswerKeyCard } from "@/features/exams/components/answer-key-card";
-import { AnswerSheetList } from "@/features/exams/components/answer-sheet-list";
+import { GradingSection } from "@/features/exams/components/grading-section";
 import { AnswerSheetsCard } from "@/features/exams/components/answer-sheets-card";
 import { DeleteExamButton } from "@/features/exams/components/delete-exam-button";
-import { GradingCard } from "@/features/exams/components/grading-card";
 import { getCurrentUser } from "@/features/auth/server/get-current-user";
 import { QuestionPaperCard } from "@/features/exams/components/question-paper-card";
 import { buttonColors, buttonVariants } from "@/components/layout/Button";
@@ -124,11 +123,13 @@ export default async function ExamDetailPage({
         </div>
       </Card>
 
-      {sheets.length > 0 && (
-        <GradingCard examId={exam.exam_id} initial={grading} isAdmin={user?.role === "admin"} />
-      )}
-
-      <AnswerSheetList sheets={sheets} hasQuestions={exam.question_count > 0} />
+      <GradingSection
+        examId={exam.exam_id}
+        sheets={sheets}
+        hasQuestions={exam.question_count > 0}
+        grading={grading}
+        isAdmin={user?.role === "admin"}
+      />
     </div>
   );
 }

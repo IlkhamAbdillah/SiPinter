@@ -28,24 +28,20 @@ export function normalizeText(text: string): string {
  * match the key exactly. Returns null when the model has to decide.
  */
 export function gradeWithoutModel(question: GradingQuestion, answer: string | null): AnswerGrade | null {
+  // Multiple choice needs no explanation: right or wrong is visible from the key.
   if (answer === null) {
     return {
       number: question.number,
       score: 0,
       similarity: question.type === "multiple_choice" ? null : 0,
-      note: "Tidak dijawab atau tidak terbaca.",
+      note: question.type === "multiple_choice" ? null : "Tidak dijawab atau tidak terbaca.",
       source: "code",
     };
   }
   if (question.type === "multiple_choice") {
     const choice = normalizeChoice(answer);
-    const key = question.correctAnswer.toUpperCase();
-    if (choice === null) {
-      return { number: question.number, score: 0, similarity: null, note: `Jawaban "${answer}" bukan satu pilihan A–E. Kunci: ${key}.`, source: "code" };
-    }
-    return choice === key
-      ? { number: question.number, score: 1, similarity: null, note: `Jawaban ${choice} sesuai kunci.`, source: "code" }
-      : { number: question.number, score: 0, similarity: null, note: `Jawaban ${choice}, kunci ${key}.`, source: "code" };
+    const score = choice !== null && choice === question.correctAnswer.toUpperCase() ? 1 : 0;
+    return { number: question.number, score, similarity: null, note: null, source: "code" };
   }
   if (question.type === "short_answer" && normalizeText(answer) === normalizeText(question.correctAnswer)) {
     return { number: question.number, score: 1, similarity: 1, note: "Sama dengan kunci jawaban.", source: "code" };
