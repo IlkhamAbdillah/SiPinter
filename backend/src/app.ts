@@ -10,6 +10,8 @@ import { answerSheetsRoutes } from "./modules/answer-sheets/answer-sheets.routes
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { examsRoutes } from "./modules/exams/exams.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
+import { settingsRoutes } from "./modules/settings/settings.routes.js";
+import type { SettingsDeps } from "./modules/settings/settings.service.js";
 import { studentsRoutes } from "./modules/students/students.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
 
@@ -26,6 +28,8 @@ export type AppOptions = {
   /** Where uploaded files go (S3 in production). Without it, uploads fail with 503. */
   storage?: FileStorage;
   uploadLimits?: Partial<UploadLimits>;
+  /** Admin settings: encryption key for stored API keys, outbound fetch (tests). */
+  settings?: Partial<SettingsDeps>;
 };
 
 export function createApp({
@@ -37,6 +41,7 @@ export function createApp({
   trustProxy = false,
   storage = new UnconfiguredStorage(),
   uploadLimits,
+  settings,
 }: AppOptions) {
   const limits: UploadLimits = { ...DEFAULT_UPLOAD_LIMITS, ...uploadLimits };
   const app = express();
@@ -64,6 +69,7 @@ export function createApp({
   app.use("/api/students", studentsRoutes(db, sessionCookie));
   app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits }));
   app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits }));
+  app.use("/api/settings", settingsRoutes(db, sessionCookie, storage, { fetch, ...settings }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

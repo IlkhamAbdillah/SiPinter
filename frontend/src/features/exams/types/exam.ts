@@ -7,6 +7,18 @@ export const questionTypeLabels: Record<QuestionType, string> = {
   essay: "Uraian",
 };
 
+/** Tab names on the review page and column names on the results page. */
+export const questionTypeTabLabels: Record<QuestionType, string> = {
+  multiple_choice: "Pilihan Ganda",
+  short_answer: "Isian",
+  essay: "Essay",
+};
+export const questionTypeColumnLabels: Record<QuestionType, string> = {
+  multiple_choice: "PG",
+  short_answer: "Isian",
+  essay: "Essay",
+};
+
 /** Value of the `tipe` column in the answer-key CSV. */
 export const questionTypeCsvNames: Record<QuestionType, string> = {
   multiple_choice: "pilgan",
@@ -61,7 +73,36 @@ export type AnswerSheet = {
   has_file: boolean;
   original_filename: string | null;
   file_uploaded_at: string | null;
+  /** 0–100, null until graded. */
   score: number | null;
+  /** 0–100 per question type the exam has questions of; null while ungraded. */
+  type_scores: Partial<Record<QuestionType, number | null>>;
+};
+
+export type SheetAnswer = {
+  question_id: number;
+  question_number: number;
+  question_type: QuestionType;
+  question_text: string;
+  points: number;
+  correct_answer: string | null;
+  answer_id: number | null;
+  student_answer_text: string | null;
+  /** Fraction of `points` the grading pipeline gave (0–1), null while ungraded. */
+  score: number | null;
+  /** Semantic similarity to the answer key (0–1) from the pipeline. */
+  similarity: number | null;
+  /** The lecturer's score as a fraction of `points` (0–1); wins over `score`. */
+  lecturer_score: number | null;
+  lecturer_scored_at: string | null;
+  /** OCR text before the lecturer's first correction. */
+  original_answer_text: string | null;
+  corrected_at: string | null;
+};
+
+export type AnswerSheetDetail = AnswerSheet & {
+  exam_name: string;
+  answers: SheetAnswer[];
 };
 
 export type UploadReport = {

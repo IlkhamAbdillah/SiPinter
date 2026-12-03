@@ -4,11 +4,12 @@ import { AnswerKeyCard } from "@/features/exams/components/answer-key-card";
 import { AnswerSheetList } from "@/features/exams/components/answer-sheet-list";
 import { AnswerSheetsCard } from "@/features/exams/components/answer-sheets-card";
 import { DeleteExamButton } from "@/features/exams/components/delete-exam-button";
-import { QuestionList } from "@/features/exams/components/question-list";
 import { QuestionPaperCard } from "@/features/exams/components/question-paper-card";
-import { Badge, formatDate } from "@/features/exams/components/ui";
+import { buttonColors, buttonVariants } from "@/components/layout/Button";
+import { Badge, Card, CardHeading, formatDate } from "@/features/exams/components/ui";
 import { type AnswerSheet, type Exam, type Question, questionTypeLabels } from "@/features/exams/types/exam";
 import { serverGet } from "@/lib/server-api";
+import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
 
 export default async function ExamDetailPage({ params }: { params: Promise<{ examId: string }> }) {
@@ -65,7 +66,23 @@ export default async function ExamDetailPage({ params }: { params: Promise<{ exa
         <AnswerSheetsCard exam={exam} />
       </div>
 
-      <QuestionList questions={questions} totalPoints={exam.total_points} />
+      <Card labelledBy="questions-heading">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardHeading id="questions-heading" title="Daftar soal & kunci jawaban" />
+            <Badge tone={questions.length > 0 ? "info" : "neutral"}>
+              {questions.length} soal · total bobot {exam.total_points}
+            </Badge>
+          </div>
+          <Link
+            href={`/questions/${exam.exam_id}`}
+            className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "shrink-0")}
+            style={buttonColors.secondary}
+          >
+            Lihat soal & kunci jawaban
+          </Link>
+        </div>
+      </Card>
 
       <AnswerSheetList sheets={sheets} hasQuestions={exam.question_count > 0} />
     </div>

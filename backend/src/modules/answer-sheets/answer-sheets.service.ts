@@ -1,11 +1,16 @@
-import type { Queryable } from "../../config/database.js";
+import { type Database, type Queryable, withTransaction } from "../../config/database.js";
 import { HttpError } from "../../lib/http-error.js";
 import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors.js";
 import { canAccessExam } from "../exams/exams.service.js";
 import type { PublicUser } from "../users/users.types.js";
 import {
+  correctAnswer,
   findAnswerSheet,
+  findAnswerText,
   insertAnswerSheet,
+  lockAnswerSheet,
+  recomputeSheetScore,
+  setLecturerScore,
   listSheetAnswers,
   updateVerificationStatus,
 } from "./answer-sheets.repository.js";
@@ -58,5 +63,69 @@ export async function setVerificationStatus(
     throw new HttpError(409, "ANSWER_SHEET_NOT_GRADED", "Only a graded answer sheet can be verified");
   }
   await updateVerificationStatus(db, sheetId, status);
+  return getAnswerSheetDetail(db, sheetId, user);
+}
+
+/**
+ * The lecturer corrects one answer's OCR text. The answer's scores (pipeline and lecturer) and the
+ * sheet's final score were based on the old text, so they are cleared: the pipeline regrades the
+ * answer or the lecturer scores it again. A verified sheet must be set back to pending first.
+ */
+export async function correctSheetAnswer(
+  db: Database,
+  sheetId: number,
+  questionId: number,
+  text: string | null,
+  user: PublicUser,
+): Promise<AnswerSheetDetail> {
+  const sheet = await getAccessibleAnswerSheet(db, sheetId, user);
+  const questions = await listSheetAnswers(db, sheetId, sheet.exam_id);
+  if (!questions.some((question) => question.question_id === questionId)) {
+    throw new HttpError(404, "QUESTION_NOT_FOUND", "Question not found");
+  }
+
+  await withTransaction(db, async (client) => {
+    const locked = await lockAnswerSheet(client, sheetId);
+    if (!locked) throw new HttpError(404, "ANSWER_SHEET_NOT_FOUND", "Answer sheet not found");
+    if (locked.verification_status === "verified") {
+      throw new HttpError(409, "ANSWER_SHEET_VERIFIED", "The answer sheet is already verified; set it back to pending first");
+    }
+    const current = await findAnswerText(client, sheetId, questionId);
+    // Saving the same text again must not throw away the grading.
+    if ((current?.student_answer_text ?? null) === text) return;
+    await correctAnswer(client, sheetId, questionId, text);
+  });
+
+  return getAnswerSheetDetail(db, sheetId, user);
+}
+
+/**
+ * The lecturer's score for one answer, in points (0 to the question's points); null falls back to
+ * the pipeline's score. The sheet's final score is recomputed from every answer.
+ */
+export async function scoreSheetAnswer(
+  db: Database,
+  sheetId: number,
+  questionId: number,
+  points: number | null,
+  user: PublicUser,
+): Promise<AnswerSheetDetail> {
+  const sheet = await getAccessibleAnswerSheet(db, sheetId, user);
+  const question = (await listSheetAnswers(db, sheetId, sheet.exam_id)).find((item) => item.question_id === questionId);
+  if (!question) throw new HttpError(404, "QUESTION_NOT_FOUND", "Question not found");
+  if (points !== null && points > question.points) {
+    throw new HttpError(422, "SCORE_ABOVE_POINTS", `The score cannot exceed the question's ${question.points} points`);
+  }
+
+  await withTransaction(db, async (client) => {
+    const locked = await lockAnswerSheet(client, sheetId);
+    if (!locked) throw new HttpError(404, "ANSWER_SHEET_NOT_FOUND", "Answer sheet not found");
+    if (locked.verification_status === "verified") {
+      throw new HttpError(409, "ANSWER_SHEET_VERIFIED", "The answer sheet is already verified; set it back to pending first");
+    }
+    await setLecturerScore(client, sheetId, questionId, points === null ? null : points / question.points);
+    await recomputeSheetScore(client, sheetId, sheet.exam_id);
+  });
+
   return getAnswerSheetDetail(db, sheetId, user);
 }

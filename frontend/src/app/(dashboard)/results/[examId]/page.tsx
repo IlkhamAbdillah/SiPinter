@@ -2,7 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Badge, Card, CardHeading } from "@/features/exams/components/ui";
-import type { AnswerSheet, Exam } from "@/features/exams/types/exam";
+import {
+  type AnswerSheet,
+  type Exam,
+  QUESTION_TYPES,
+  type Question,
+  questionTypeColumnLabels,
+} from "@/features/exams/types/exam";
 import { ResultsActions } from "@/features/results/components/results-actions";
 import { serverGet } from "@/lib/server-api";
 import { extendedColor } from "@/utils/extendedColor";
@@ -14,30 +20,35 @@ export default async function ExamResultsPage({ params }: { params: Promise<{ ex
   const { examId } = await params;
   if (!/^\d{1,9}$/.test(examId)) notFound();
 
-  const [exam, sheets] = await Promise.all([
+  const [exam, sheets, questions] = await Promise.all([
     serverGet<Exam>(`/api/exams/${examId}`),
     serverGet<AnswerSheet[]>(`/api/exams/${examId}/answer-sheets`),
+    serverGet<Question[]>(`/api/exams/${examId}/questions`),
   ]);
 
-  const graded = sheets.filter((sheet) => sheet.score !== null);
-  const scores = graded.map((sheet) => sheet.score!);
+  // One score column per question type the exam actually has questions of.
+  const types = QUESTION_TYPES.filter((type) => questions.some((question) => question.question_type === type));
+
+  // Final results only: a score counts once the lecturer has verified it.
+  const final = sheets.filter((sheet) => sheet.verification_status === "verified" && sheet.score !== null);
+  const scores = final.map((sheet) => sheet.score!);
   const average = scores.length ? scores.reduce((total, score) => total + score, 0) / scores.length : null;
   const highest = scores.length ? Math.max(...scores) : null;
   const lowest = scores.length ? Math.min(...scores) : null;
-  const passed = graded.filter((sheet) => sheet.score! >= PASSING_SCORE).length;
+  const passed = scores.filter((score) => score >= PASSING_SCORE).length;
 
-  const exportRows = sheets.map((sheet) => ({
-    studentId: sheet.student_id,
-    studentName: sheet.student_name,
-    multipleChoice: null,
-    essay: null,
-    total: sheet.score,
-    status: resultStatus(sheet),
-  }));
+  const exportColumns = ["NIM", "Nama", ...types.map((type) => questionTypeColumnLabels[type]), "Total", "Status"];
+  const exportRows = sheets.map((sheet) => [
+    sheet.student_id,
+    sheet.student_name,
+    ...types.map((type) => roundScore(sheet.type_scores[type] ?? null)),
+    roundScore(sheet.score),
+    resultStatus(sheet),
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <Link href="/results" className="font-inter-regular text-xs" style={{ color: extendedColor.action.primary }}>
+      <Link href="/exams" className="font-inter-regular text-xs" style={{ color: extendedColor.action.primary }}>
         ← Kembali ke daftar ujian
       </Link>
 
@@ -46,7 +57,8 @@ export default async function ExamResultsPage({ params }: { params: Promise<{ ex
           Rekapitulasi Nilai
         </h1>
         <p className="mt-1 font-inter-regular text-xs leading-5" style={{ color: extendedColor.text.secondary }}>
-          {exam.exam_name} · Rekap nilai akhir mahasiswa setelah proses koreksi dan verifikasi.
+          {exam.exam_name} · Rekap nilai akhir mahasiswa setelah proses koreksi dan verifikasi. Ringkasan di bawah
+          hanya menghitung {final.length} dari {sheets.length} lembar jawaban yang sudah diverifikasi.
         </p>
       </header>
 
@@ -54,7 +66,7 @@ export default async function ExamResultsPage({ params }: { params: Promise<{ ex
         <SummaryCard label="Rata-rata" value={formatScore(average)} />
         <SummaryCard label="Tertinggi" value={formatScore(highest)} />
         <SummaryCard label="Terendah" value={formatScore(lowest)} />
-        <SummaryCard label="Lulus" value={`${passed}/${sheets.length}`} />
+        <SummaryCard label={`Lulus (nilai ≥ ${PASSING_SCORE})`} value={`${passed}/${final.length}`} />
       </section>
 
       <Card className="overflow-hidden p-0" labelledBy="final-scores-heading">
@@ -73,8 +85,9 @@ export default async function ExamResultsPage({ params }: { params: Promise<{ ex
                   <th className={cellClass}>No</th>
                   <th className={cellClass}>NIM</th>
                   <th className={cellClass}>Nama</th>
-                  <th className={`${cellClass} text-right`}>PG</th>
-                  <th className={`${cellClass} text-right`}>Essay</th>
+                  {types.map((type) => (
+                    <th key={type} className={`${cellClass} text-right`}>{questionTypeColumnLabels[type]}</th>
+                  ))}
                   <th className={`${cellClass} text-right`}>Total</th>
                   <th className={cellClass}>Status</th>
                 </tr>
@@ -84,9 +97,18 @@ export default async function ExamResultsPage({ params }: { params: Promise<{ ex
                   <tr key={sheet.answer_sheet_id} className="border-b" style={{ borderColor: extendedColor.border.default }}>
                     <td className={cellClass}>{index + 1}</td>
                     <td className={`${cellClass} font-iosevka-charon-mono-bold`}>{sheet.student_id}</td>
-                    <td className={cellClass}>{sheet.student_name}</td>
-                    <td className={`${cellClass} text-right`} title="Rincian skor pilihan ganda belum tersedia dari API">—</td>
-                    <td className={`${cellClass} text-right`} title="Rincian skor esai belum tersedia dari API">—</td>
+                    <td className={cellClass}>
+                      <Link
+                        href={`/answer-sheets/${sheet.answer_sheet_id}`}
+                        className="underline-offset-2 hover:underline"
+                        style={{ color: extendedColor.action.primary }}
+                      >
+                        {sheet.student_name}
+                      </Link>
+                    </td>
+                    {types.map((type) => (
+                      <td key={type} className={`${cellClass} text-right`}>{formatScore(sheet.type_scores[type] ?? null)}</td>
+                    ))}
                     <td className={`${cellClass} text-right font-inter-bold`}>{formatScore(sheet.score)}</td>
                     <td className={cellClass}><ResultBadge sheet={sheet} /></td>
                   </tr>
@@ -98,7 +120,7 @@ export default async function ExamResultsPage({ params }: { params: Promise<{ ex
       </Card>
 
       <div className="flex flex-wrap justify-end gap-2">
-        <ResultsActions examName={exam.exam_name} rows={exportRows} />
+        <ResultsActions examName={exam.exam_name} columns={exportColumns} rows={exportRows} />
         <Link
           href="/dashboard"
           className="inline-flex h-10 items-center rounded-xl border px-4 font-inter-regular text-xs"
@@ -124,8 +146,12 @@ function SummaryCard({ label, value }: { label: string; value: string }) {
   );
 }
 
+function roundScore(score: number | null): number | null {
+  return score === null ? null : Number(score.toFixed(2));
+}
+
 function formatScore(score: number | null): string {
-  return score === null ? "—" : `${Number(score.toFixed(2))}/100`;
+  return score === null ? "—" : `${roundScore(score)}/100`;
 }
 
 function resultStatus(sheet: AnswerSheet): string {
