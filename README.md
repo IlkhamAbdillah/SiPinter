@@ -42,13 +42,18 @@ npm run dev              # API di http://localhost:4000, web di http://localhost
 
 Cek API: buka http://localhost:3000/api/health dan http://localhost:3000/api/health/db.
 
-Akun hasil seed (password semuanya `sipinter-dev`, **khusus development**):
+Akun untuk mencoba aplikasi di https://sipinter.ilkham.my.id:
 
-| Email | Role |
-| --- | --- |
-| `budi.santoso@example.com` | lecturer |
-| `siti.rahmawati@example.com` | lecturer |
-| `andi.pratama@example.com` | admin |
+| Email | Password | Role |
+| --- | --- | --- |
+| `admin@sipinter.id` | `admin123` | admin |
+| `ilkham@sipinter.id` | `ilkham123` | lecturer |
+| `tasya@sipinter.id` | `tasya123` | lecturer |
+| `fachry@sipinter.id` | `fachry123` | lecturer |
+
+> Ganti password akun-akun ini atau nonaktifkan akunnya setelah demo/penilaian selesai: repository ini public.
+
+Akun development lokal dibuat oleh `npm run db:seed` (lihat `backend/database/seeds/0001_dev_data.sql`).
 
 ## Perintah
 
