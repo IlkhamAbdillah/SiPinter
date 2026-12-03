@@ -7,16 +7,26 @@ import { buttonColors, buttonVariants } from "@/components/layout/Button";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
-import { errorMessage } from "../messages";
+import { errorMessage, gradingErrorMessage } from "../messages";
 import type { AnswerSheet } from "../types/exam";
 import { Alert, Badge, Card, CardHeading, formatDateTime } from "./ui";
 
 function status(sheet: AnswerSheet, hasQuestions: boolean) {
   if (sheet.verification_status === "verified")
     return <Badge tone="success">Terverifikasi · {sheet.score}</Badge>;
+  if (sheet.grading_status === "queued") return <Badge tone="warning">Dalam antrean AI</Badge>;
+  if (sheet.grading_status === "processing") return <Badge tone="warning">Sedang dinilai AI…</Badge>;
   if (sheet.score !== null)
     return <Badge tone="info">Dinilai · {sheet.score}</Badge>;
   if (!sheet.has_file) return <Badge tone="neutral">Belum ada file</Badge>;
+  if (sheet.grading_status === "failed")
+    return (
+      <span title={gradingErrorMessage(sheet.grading_error)}>
+        <Badge tone="error">Gagal · {gradingErrorMessage(sheet.grading_error)}</Badge>
+      </span>
+    );
+  if (sheet.grading_status === "graded")
+    return <Badge tone="warning">Perlu dinilai ulang</Badge>;
   if (!hasQuestions)
     return <Badge tone="warning">Menunggu kunci jawaban</Badge>;
   return <Badge tone="warning">Menunggu penilaian</Badge>;

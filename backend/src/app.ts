@@ -30,6 +30,8 @@ export type AppOptions = {
   uploadLimits?: Partial<UploadLimits>;
   /** Admin settings: encryption key for stored API keys, outbound fetch (tests). */
   settings?: Partial<SettingsDeps>;
+  /** Called after answer sheets are queued for grading, to wake the background worker. */
+  notifyGrading?: () => void;
 };
 
 export function createApp({
@@ -42,6 +44,7 @@ export function createApp({
   storage = new UnconfiguredStorage(),
   uploadLimits,
   settings,
+  notifyGrading = () => {},
 }: AppOptions) {
   const limits: UploadLimits = { ...DEFAULT_UPLOAD_LIMITS, ...uploadLimits };
   const app = express();
@@ -67,7 +70,8 @@ export function createApp({
   );
   app.use("/api/users", usersRoutes(db, sessionCookie));
   app.use("/api/students", studentsRoutes(db, sessionCookie));
-  app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits }));
+  const grading = { settings: { encryptionKey: settings?.encryptionKey }, notify: notifyGrading };
+  app.use("/api/exams", examsRoutes({ db, sessionCookie, storage, limits, grading }));
   app.use("/api/answer-sheets", answerSheetsRoutes(db, sessionCookie, { storage, limits }));
   app.use("/api/settings", settingsRoutes(db, sessionCookie, storage, { fetch, ...settings }));
 

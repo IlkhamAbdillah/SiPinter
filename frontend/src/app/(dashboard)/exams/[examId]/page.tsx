@@ -4,6 +4,8 @@ import { AnswerKeyCard } from "@/features/exams/components/answer-key-card";
 import { AnswerSheetList } from "@/features/exams/components/answer-sheet-list";
 import { AnswerSheetsCard } from "@/features/exams/components/answer-sheets-card";
 import { DeleteExamButton } from "@/features/exams/components/delete-exam-button";
+import { GradingCard } from "@/features/exams/components/grading-card";
+import { getCurrentUser } from "@/features/auth/server/get-current-user";
 import { QuestionPaperCard } from "@/features/exams/components/question-paper-card";
 import { buttonColors, buttonVariants } from "@/components/layout/Button";
 import {
@@ -15,6 +17,7 @@ import {
 import {
   type AnswerSheet,
   type Exam,
+  type GradingOverview,
   type Question,
   questionTypeLabels,
 } from "@/features/exams/types/exam";
@@ -30,10 +33,12 @@ export default async function ExamDetailPage({
 }) {
   const { examId } = await params;
   if (!/^\d{1,9}$/.test(examId)) notFound();
-  const [exam, questions, sheets] = await Promise.all([
+  const [exam, questions, sheets, grading, user] = await Promise.all([
     serverGet<Exam>(`/api/exams/${examId}`),
     serverGet<Question[]>(`/api/exams/${examId}/questions`),
     serverGet<AnswerSheet[]>(`/api/exams/${examId}/answer-sheets`),
+    serverGet<GradingOverview>(`/api/exams/${examId}/grading`),
+    getCurrentUser(),
   ]);
 
   return (
@@ -118,6 +123,10 @@ export default async function ExamDetailPage({
           </Link>
         </div>
       </Card>
+
+      {sheets.length > 0 && (
+        <GradingCard examId={exam.exam_id} initial={grading} isAdmin={user?.role === "admin"} />
+      )}
 
       <AnswerSheetList sheets={sheets} hasQuestions={exam.question_count > 0} />
     </div>

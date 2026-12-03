@@ -8,11 +8,13 @@ import { decryptSecret, encryptSecret } from "../../lib/secret-box.js";
 import {
   DEFAULT_BASE_URLS,
   type FetchLike,
+  GRADING_PROVIDERS,
   probeProvider,
   REQUIRES_API_KEY,
 } from "./ai-providers.js";
 import {
   type AiProviderRow,
+  findActiveProviderRow,
   findProviderRow,
   listProviderRows,
   saveProviderRow,
@@ -130,6 +132,52 @@ export async function activateProvider(
  * Calls the provider (lists its models). `overrides` replace stored values for this call only, so
  * a base URL or key can be tried, and the model list fetched, before saving. A model is optional.
  */
+export type ActiveProviderConfig = {
+  provider: AiProvider;
+  model: string;
+  baseUrl: string;
+  apiKey: string | null;
+};
+
+/**
+ * The active provider with its decrypted API key, for the grading pipeline. Throws a 409 with a
+ * code the frontend explains when grading cannot run with the current settings.
+ */
+export async function loadActiveProvider(
+  db: Queryable,
+  deps: Pick<SettingsDeps, "encryptionKey">,
+): Promise<ActiveProviderConfig> {
+  const row = await findActiveProviderRow(db);
+  if (!row) {
+    throw new HttpError(409, "AI_PROVIDER_NOT_CONFIGURED", "No AI provider is active; an admin sets one under Settings");
+  }
+  if (!GRADING_PROVIDERS.includes(row.provider)) {
+    throw new HttpError(
+      409,
+      "AI_PROVIDER_UNSUPPORTED",
+      `Grading supports ${GRADING_PROVIDERS.join(", ")}; the active provider is ${row.provider}`,
+    );
+  }
+  const baseUrl = row.base_url ?? DEFAULT_BASE_URLS[row.provider];
+  if (!row.model || !baseUrl || (REQUIRES_API_KEY[row.provider] && !row.api_key_encrypted)) {
+    throw incomplete(row.provider, missingFields(row));
+  }
+  let apiKey: string | null = null;
+  if (row.api_key_encrypted) {
+    try {
+      if (!deps.encryptionKey) throw new Error("no key");
+      apiKey = decryptSecret(deps.encryptionKey, row.api_key_encrypted, keyContext(row.provider));
+    } catch {
+      throw new HttpError(
+        409,
+        "AI_PROVIDER_KEY_UNREADABLE",
+        "The stored API key cannot be decrypted; an admin has to enter it again",
+      );
+    }
+  }
+  return { provider: row.provider, model: row.model, baseUrl, apiKey };
+}
+
 export async function testProvider(
   db: Queryable,
   deps: SettingsDeps,

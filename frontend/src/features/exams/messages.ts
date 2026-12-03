@@ -42,7 +42,45 @@ const messages: Record<string, string> = {
   INVALID_CSV: "File tidak bisa dibaca sebagai CSV. Simpan dari Excel dengan format \"CSV UTF-8\".",
   EMPTY_ANSWER_KEY: "CSV belum berisi soal.",
   TOO_MANY_QUESTIONS: "Satu ujian maksimal berisi 1000 soal.",
+  AI_PROVIDER_NOT_CONFIGURED: "Belum ada provider AI yang aktif. Admin perlu mengaturnya di menu Pengaturan.",
+  AI_PROVIDER_UNSUPPORTED: "Provider AI yang aktif belum didukung untuk penilaian. Pakai OpenRouter, OpenAI, atau Lokal.",
+  AI_PROVIDER_KEY_UNREADABLE: "API key provider AI tidak bisa dibuka. Admin perlu mengisi ulang API key di Pengaturan.",
+  EXAM_HAS_NO_ANSWER_KEY: "Unggah kunci jawaban untuk semua soal sebelum menilai.",
+  NOTHING_TO_GRADE: "Tidak ada lembar jawaban yang menunggu penilaian.",
 };
+
+/** Why grading one sheet failed (`grading_error`), in Indonesian. */
+const gradingErrors: Record<string, string> = {
+  AI_UNREACHABLE: "Provider AI tidak bisa dihubungi.",
+  AI_TIMEOUT: "Provider AI terlalu lama merespons.",
+  AI_AUTH_REJECTED: "API key ditolak provider AI.",
+  AI_INSUFFICIENT_CREDITS: "Kredit provider AI habis.",
+  AI_RATE_LIMITED: "Terlalu banyak permintaan ke provider AI (batas model gratis). Coba lagi nanti.",
+  AI_MODEL_NOT_FOUND: "Model AI tidak ditemukan di provider.",
+  AI_DATA_POLICY_BLOCKED: "Model ini tidak tersedia dengan pengaturan privasi data saat ini.",
+  AI_HTTP_ERROR: "Provider AI sedang bermasalah.",
+  AI_EMPTY_RESPONSE: "Provider AI tidak memberi jawaban.",
+  AI_CANCELLED: "Penilaian dihentikan.",
+  AI_INVALID_OUTPUT: "Jawaban AI tidak sesuai format. Coba nilai ulang.",
+  PDF_INVALID: "File PDF tidak bisa dibaca.",
+  PDF_TOO_MANY_PAGES: "PDF terlalu banyak halaman.",
+  PDF_RENDER_FAILED: "Halaman PDF gagal diubah menjadi gambar.",
+  OBJECT_TOO_LARGE: "File PDF terlalu besar untuk diproses.",
+  STORAGE_UNAVAILABLE: "File tidak bisa diambil dari penyimpanan.",
+  STORAGE_NOT_CONFIGURED: "Penyimpanan file belum dikonfigurasi di server.",
+  GRADING_INTERRUPTED: "Penilaian terputus beberapa kali (server dimulai ulang).",
+  AI_PROVIDER_INCOMPLETE: "Pengaturan provider AI belum lengkap.",
+};
+
+/** Indonesian text for an API error code that arrived as data (e.g. `blocked_by`). */
+export function codeMessage(code: string): string {
+  return messages[code] ?? gradingErrors[code] ?? "Terjadi kesalahan pada server.";
+}
+
+export function gradingErrorMessage(code: string | null): string {
+  if (!code) return "Penilaian gagal.";
+  return gradingErrors[code] ?? messages[code] ?? "Terjadi kesalahan saat menilai.";
+}
 
 /** Problems in one row of the answer-key CSV. */
 export const rowErrorMessages: Record<string, string> = {

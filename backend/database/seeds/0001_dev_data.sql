@@ -231,3 +231,9 @@ VALUES
 (4, 91.0),
 (5, 86.5),
 (6, 78.0);
+
+
+-- Sheets with a final score count as graded (migration 0008).
+UPDATE answer_sheets
+   SET grading_status = 'graded', graded_at = now()
+ WHERE answer_sheet_id IN (SELECT answer_sheet_id FROM scores);

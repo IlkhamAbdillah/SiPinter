@@ -77,6 +77,31 @@ export type AnswerSheet = {
   score: number | null;
   /** 0–100 per question type the exam has questions of; null while ungraded. */
   type_scores: Partial<Record<QuestionType, number | null>>;
+  grading_status: GradingStatus;
+  /** Code of the last grading failure, e.g. AI_TIMEOUT. */
+  grading_error: string | null;
+  graded_at: string | null;
+};
+
+export type GradingStatus = "not_graded" | "queued" | "processing" | "graded" | "failed";
+
+/** `GET /api/exams/:examId/grading`: the exam's grading queue at a glance. */
+export type GradingOverview = Record<GradingStatus, number> & {
+  /** New, failed, or graded but without a score (corrected since). */
+  needs_grading: number;
+  /** Sheets that may be graded (again), verified ones excluded. */
+  regradable: number;
+  provider: { provider: string; model: string } | null;
+  /** Error code explaining why grading cannot start, or null. */
+  blocked_by: string | null;
+  sheets: {
+    answer_sheet_id: number;
+    student_id: string;
+    grading_status: GradingStatus;
+    grading_error: string | null;
+    graded_at: string | null;
+    score: number | null;
+  }[];
 };
 
 export type SheetAnswer = {
@@ -98,6 +123,8 @@ export type SheetAnswer = {
   /** OCR text before the lecturer's first correction. */
   original_answer_text: string | null;
   corrected_at: string | null;
+  /** The AI's short reason for `score`. */
+  grading_note: string | null;
 };
 
 export type AnswerSheetDetail = AnswerSheet & {

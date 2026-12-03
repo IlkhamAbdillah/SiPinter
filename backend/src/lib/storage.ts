@@ -26,6 +26,8 @@ export interface FileStorage {
   putFile(key: string, localPath: string, size: number, contentType: string): Promise<void>;
   deleteObjects(keys: string[]): Promise<void>;
   deletePrefix(prefix: string): Promise<void>;
+  /** Reads a whole object into memory (answer-sheet PDFs for grading). Larger than `maxBytes` → OBJECT_TOO_LARGE. */
+  getObject(key: string, maxBytes: number): Promise<Buffer>;
   /** A short-lived URL the browser can open directly. */
   presignGet(key: string, options: PresignOptions): Promise<string>;
   /**
@@ -40,6 +42,8 @@ export const CONNECTIVITY_PROBE_KEY = "_connectivity/probe.txt";
 
 export const storageUnavailable = () =>
   new HttpError(502, "STORAGE_UNAVAILABLE", "File storage is unavailable, please try again later");
+
+export const objectTooLarge = () => new HttpError(422, "OBJECT_TOO_LARGE", "The stored file is too large to process");
 
 export type S3StorageOptions = {
   bucket: string;
@@ -71,6 +75,17 @@ export class S3Storage implements FileStorage {
         }),
       ),
     );
+  }
+
+  async getObject(key: string, maxBytes: number): Promise<Buffer> {
+    const response = await this.call("get", () => this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key })));
+    if ((response.ContentLength ?? 0) > maxBytes) {
+      response.Body?.transformToWebStream().cancel().catch(() => {});
+      throw objectTooLarge();
+    }
+    const body = await this.call("get", async () => Buffer.from((await response.Body?.transformToByteArray()) ?? []));
+    if (body.length > maxBytes) throw objectTooLarge();
+    return body;
   }
 
   async check(): Promise<void> {
@@ -157,6 +172,9 @@ export class UnconfiguredStorage implements FileStorage {
     if (keys.length > 0) console.warn(`[storage] not configured; skipped deleting ${keys.length} object(s)`);
   }
   async deletePrefix(): Promise<void> {}
+  async getObject(): Promise<Buffer> {
+    this.fail();
+  }
   async presignGet(): Promise<string> {
     this.fail();
   }
@@ -182,6 +200,13 @@ export class InMemoryStorage implements FileStorage {
   async deletePrefix(prefix: string): Promise<void> {
     this.failIfFailing();
     for (const key of [...this.objects.keys()]) if (key.startsWith(prefix)) this.objects.delete(key);
+  }
+  async getObject(key: string, maxBytes: number): Promise<Buffer> {
+    this.failIfFailing();
+    const object = this.objects.get(key);
+    if (!object) throw storageUnavailable();
+    if (object.body.length > maxBytes) throw objectTooLarge();
+    return object.body;
   }
   async presignGet(key: string, { expiresIn }: PresignOptions): Promise<string> {
     this.failIfFailing();

@@ -65,6 +65,7 @@ Semua perintah dijalankan dari root repository.
 | `npm run db:migrate` | Terapkan migrasi yang belum dijalankan |
 | `npm run db:seed` | Kosongkan tabel lalu isi data contoh. Ditolak jika `NODE_ENV=production` atau host-nya AWS RDS |
 | `npm run user:create -- --name "Nama" --email a@kampus.ac.id --role admin` | Buat akun (mis. admin pertama di RDS). Password ditanyakan tanpa ditampilkan, atau dibaca dari stdin |
+| `npm run grading:try -- --pdf lembar.pdf --key kunci.csv` | Uji OCR + penilaian AI pada satu lembar jawaban tanpa database/S3 (model via OpenRouter, butuh `OPENROUTER_API_KEY` di `backend/.env`). `--help` untuk opsi |
 
 ## API
 

@@ -60,6 +60,19 @@ const envSchema = z
       .trim()
       .refine((value) => Buffer.from(value, "base64").length === 32, "Must be 32 bytes, base64-encoded")
       .optional(),
+    // ---------- Grading (OCR + grading by the active AI provider, in the background) ----------
+    // `false` stops the worker in this process; queued sheets wait until it runs again.
+    GRADING_ENABLED: z.enum(["true", "false"]).default("true"),
+    // Sheets graded at the same time. Free models have tight rate limits, so 1 by default.
+    GRADING_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+    // Per model call (one page or one batch of answers), retries not included.
+    GRADING_AI_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(900).default(180),
+    GRADING_PDF_DPI: z.coerce.number().int().min(72).max(300).default(150),
+    // Sheets with more pages fail with PDF_TOO_MANY_PAGES instead of being sent to the model.
+    GRADING_MAX_PAGES: z.coerce.number().int().min(1).max(100).default(20),
+    // OpenRouter only: route to providers that neither store nor train on prompts. Most `:free`
+    // models have no such provider, so grading fails with AI_DATA_POLICY_BLOCKED when this is on.
+    GRADING_DENY_DATA_COLLECTION: z.enum(["true", "false"]).default("false"),
   })
   .superRefine((env, ctx) => {
     if (env.DATABASE_SSL === "verify-full" && !env.DATABASE_SSL_CA_PATH) {
@@ -95,6 +108,8 @@ const envSchema = z
     APP_ORIGIN: env.APP_ORIGIN ?? "http://localhost:3000",
     SECURE_COOKIES: env.SECURE_COOKIES === undefined ? env.NODE_ENV === "production" : env.SECURE_COOKIES === "true",
     S3_FORCE_PATH_STYLE: env.S3_FORCE_PATH_STYLE === "true",
+    GRADING_ENABLED: env.GRADING_ENABLED === "true",
+    GRADING_DENY_DATA_COLLECTION: env.GRADING_DENY_DATA_COLLECTION === "true",
     SETTINGS_ENCRYPTION_KEY: env.SETTINGS_ENCRYPTION_KEY ? Buffer.from(env.SETTINGS_ENCRYPTION_KEY, "base64") : undefined,
   }));
 

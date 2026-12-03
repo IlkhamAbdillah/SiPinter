@@ -69,7 +69,7 @@ export function AiProviderSettingsPanel({ initial }: { initial: AiSettings }) {
         <div
           role="radiogroup"
           aria-labelledby="provider-picker-heading"
-          className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+          className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5"
         >
           {AI_PROVIDERS.map((provider) => {
             const checked = selected === provider;

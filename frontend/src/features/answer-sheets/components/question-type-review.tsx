@@ -19,6 +19,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
+import { InfoTip } from "./info-tip";
 
 export function formatScore(score: number): string {
   return String(Number(score.toFixed(2)));
@@ -154,7 +155,15 @@ function MultipleChoiceReview({
                         className="px-3 py-2 font-iosevka-charon-mono-bold"
                         style={{ color }}
                       >
-                        {answer.student_answer_text ?? "—"}
+                        <span className="inline-flex items-center gap-1.5">
+                          {answer.student_answer_text ?? "—"}
+                          {answer.grading_note && (
+                            <InfoTip
+                              label={`Alasan penilaian soal ${answer.question_number}`}
+                              text={answer.grading_note}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className="px-3 py-2 font-iosevka-charon-mono-bold">
                         {answer.correct_answer ?? "—"}
@@ -275,12 +284,18 @@ function ScoredQuestion({
                 Analisis NLP
               </p>
               <p
-                className="mt-2 font-inter-regular text-[11px]"
+                className="mt-2 inline-flex flex-wrap items-center gap-1 font-inter-regular text-[11px]"
                 style={{ color: extendedColor.text.secondary }}
               >
                 Kemiripan Semantik
                 {systemPoints !== null &&
                   ` · Estimasi skor sistem ${formatScore(systemPoints)}/${answer.points}`}
+                {answer.grading_note && (
+                  <InfoTip
+                    label={`Alasan penilaian soal ${answer.question_number}`}
+                    text={answer.grading_note}
+                  />
+                )}
               </p>
             </div>
             <strong
