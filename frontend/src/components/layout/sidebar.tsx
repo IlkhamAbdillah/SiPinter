@@ -8,7 +8,7 @@ import { roleLabels, type CurrentUser } from "@/features/auth/types";
 import { extendedColor } from "@/utils/extendedColor";
 import Image from "next/image";
 
-type NavIconName = "dashboard" | "upload" | "settings";
+type NavIconName = "dashboard" | "upload" | "settings" | "users" | "students";
 
 const links: {
   href: string;
@@ -18,6 +18,8 @@ const links: {
 }[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { href: "/exams", label: "Daftar Ujian", icon: "upload" },
+  { href: "/users", label: "Kelola Akun", icon: "users", adminOnly: true },
+  { href: "/students", label: "Data Mahasiswa", icon: "students", adminOnly: true },
   // Developer settings (AI provider, connectivity). The API also refuses non-admins.
   { href: "/settings", label: "Pengaturan", icon: "settings", adminOnly: true },
 ];
@@ -50,6 +52,18 @@ function NavIcon({ name }: { name: NavIconName }) {
         <>
           <path d="M12 16V4m0 0L8 8m4-4 4 4" />
           <path d="M5 14v5h14v-5" />
+        </>
+      )}
+      {name === "users" && (
+        <>
+          <circle cx="9" cy="8" r="3" />
+          <path d="M3.5 19v-1a5.5 5.5 0 0 1 11 0v1zM16 5.3a3 3 0 0 1 0 5.8M17 14a4.8 4.8 0 0 1 3.5 4.6v.4" />
+        </>
+      )}
+      {name === "students" && (
+        <>
+          <path d="m3 9 9-4 9 4-9 4z" />
+          <path d="M7 11v4.5c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V11M21 9v5" />
         </>
       )}
       {name === "settings" && (

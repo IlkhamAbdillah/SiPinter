@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { Badge, Card, CardHeading } from "@/features/exams/components/ui";
+import { Card, CardHeading } from "@/features/exams/components/ui";
 import {
   type AnswerSheet,
   type Exam,
@@ -10,6 +10,7 @@ import {
   questionTypeColumnLabels,
 } from "@/features/exams/types/exam";
 import { ResultsActions } from "@/features/results/components/results-actions";
+import { ResultsTable } from "@/features/results/components/results-table";
 import { formatPoints, roundPoints, toPoints } from "@/features/exams/score";
 import { serverGet } from "@/lib/server-api";
 import { extendedColor } from "@/utils/extendedColor";
@@ -17,7 +18,6 @@ import { Button } from "@/components/layout/Button";
 
 /** Pass mark as a share of the total points (65 of 100). */
 const PASSING_SCORE = 65;
-const cellClass = "whitespace-nowrap px-3 py-2.5 text-left";
 
 export default async function ExamResultsPage({
   params,
@@ -144,71 +144,14 @@ export default async function ExamResultsPage({
             Belum ada lembar jawaban untuk ujian ini.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] font-inter-regular text-xs">
-              <thead
-                style={{
-                  backgroundColor: extendedColor.surface.subtle,
-                  color: extendedColor.text.secondary,
-                }}
-              >
-                <tr
-                  className="border-y"
-                  style={{ borderColor: extendedColor.border.default }}
-                >
-                  <th className={cellClass}>No</th>
-                  <th className={cellClass}>NIM</th>
-                  <th className={cellClass}>Nama</th>
-                  {types.map((type) => (
-                    <th key={type} className={`${cellClass} text-right`}>
-                      {questionTypeColumnLabels[type]}
-                    </th>
-                  ))}
-                  <th className={`${cellClass} text-right`}>Total</th>
-                  <th className={cellClass}>Status</th>
-                </tr>
-              </thead>
-              <tbody style={{ color: extendedColor.text.primary }}>
-                {sheets.map((sheet, index) => (
-                  <tr
-                    key={sheet.answer_sheet_id}
-                    className="border-b"
-                    style={{ borderColor: extendedColor.border.default }}
-                  >
-                    <td className={cellClass}>{index + 1}</td>
-                    <td
-                      className={`${cellClass} font-iosevka-charon-mono-bold`}
-                    >
-                      {sheet.student_id}
-                    </td>
-                    <td className={cellClass}>
-                      <Link
-                        href={`/answer-sheets/${sheet.answer_sheet_id}`}
-                        className="underline-offset-2 hover:underline"
-                        style={{ color: extendedColor.action.primary }}
-                      >
-                        {sheet.student_name}
-                      </Link>
-                    </td>
-                    {types.map((type) => (
-                      <td key={type} className={`${cellClass} text-right`}>
-                        {formatPoints(
-                          sheet.type_scores[type] ?? null,
-                          typePoints[type],
-                        )}
-                      </td>
-                    ))}
-                    <td className={`${cellClass} text-right font-inter-bold`}>
-                      {formatPoints(sheet.score, totalPoints)}
-                    </td>
-                    <td className={cellClass}>
-                      <ResultBadge sheet={sheet} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResultsTable
+            examId={exam.exam_id}
+            sheets={sheets}
+            types={types}
+            typePoints={typePoints}
+            totalPoints={totalPoints}
+            passingScore={PASSING_SCORE}
+          />
         )}
       </Card>
 
@@ -257,15 +200,4 @@ function resultStatus(sheet: AnswerSheet): string {
   if (sheet.score === null) return "Belum dinilai";
   if (sheet.verification_status !== "verified") return "Menunggu verifikasi";
   return sheet.score >= PASSING_SCORE ? "Lulus" : "Belum lulus";
-}
-
-function ResultBadge({ sheet }: { sheet: AnswerSheet }) {
-  if (sheet.score === null) return <Badge tone="neutral">Belum dinilai</Badge>;
-  if (sheet.verification_status !== "verified")
-    return <Badge tone="warning">Menunggu verifikasi</Badge>;
-  return sheet.score >= PASSING_SCORE ? (
-    <Badge tone="success">Lulus</Badge>
-  ) : (
-    <Badge tone="error">Belum lulus</Badge>
-  );
 }

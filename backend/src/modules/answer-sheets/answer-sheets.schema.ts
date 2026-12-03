@@ -15,24 +15,44 @@ export const updateAnswerSheetSchema = z.object({
   verification_status: z.enum(VERIFICATION_STATUSES),
 });
 
-/** The lecturer's correction of an OCR result. Blank text means the student left the question unanswered. */
+/** Longest answer text, the same limit as the OCR output. */
+export const MAX_ANSWER_TEXT = 10_000;
+
+/** The lecturer's correction of an OCR result. To score an unanswered question 0, set its score instead. */
 export const correctAnswerSchema = z.object({
   student_answer_text: z
     .string()
-    .max(20_000)
-    .transform((text) => (text.trim() === "" ? null : text.trim())),
+    .trim()
+    .min(1, "The answer text cannot be empty")
+    .max(MAX_ANSWER_TEXT, `The answer text can have at most ${MAX_ANSWER_TEXT} characters`),
 });
 
-/** Points the lecturer gives one answer (0 to the question's points), or null to use the pipeline's score again. */
-export const lecturerScoreSchema = z.object({
-  points: z
-    .number()
-    .min(0)
-    .max(1000)
-    // Same precision as questions.points.
-    .multipleOf(0.01)
-    .nullable(),
+/**
+ * Points the lecturer gives one answer (0 to the question's points) with the reason (`note`,
+ * required), or `points: null` to use the pipeline's score again.
+ */
+export const lecturerScoreSchema = z
+  .object({
+    points: z
+      .number()
+      .min(0)
+      .max(1000)
+      // Same precision as questions.points.
+      .multipleOf(0.01)
+      .nullable(),
+    note: z.string().trim().max(1000).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.points !== null && !value.note) {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "A note explaining the score is required" });
+    }
+  });
+
+/** Sheets of one exam to verify together; all of them or none. */
+export const verifySheetsSchema = z.object({
+  sheet_ids: z.array(idParamSchema).min(1).max(1000),
 });
+export type VerifySheetsInput = z.infer<typeof verifySheetsSchema>;
 
 export type LecturerScoreInput = z.infer<typeof lecturerScoreSchema>;
 export type CorrectAnswerInput = z.infer<typeof correctAnswerSchema>;

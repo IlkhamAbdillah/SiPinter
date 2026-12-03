@@ -5,7 +5,8 @@ import { completeJson, type ModelCallOptions } from "./model-json.js";
 import { OCR_SYSTEM_PROMPT, ocrPrompt } from "./prompts.js";
 import { normalizeChoice } from "./scoring.js";
 
-export type OcrPage = { pageNumber: number; answers: { number: number; text: string | null }[] };
+export type OcrEntry = { number: number; text: string | null; confidence?: number | null };
+export type OcrPage = { pageNumber: number; answers: OcrEntry[] };
 
 /** Reads the answers on one page. One page per request keeps the image small and the output short. */
 export async function ocrPage(
@@ -37,6 +38,8 @@ export const CONTINUATION = 0;
 
 export type MergedOcr = {
   answers: OcrAnswers;
+  /** Lowest confidence the model gave a question's text over all pages; null when it gave none. */
+  confidence: Map<number, number | null>;
   /** Multiple-choice questions answered on more than one page; the first page wins. */
   conflicts: { number: number; pages: number[] }[];
   /** Numbers the model reported that are not on the exam (ignored). */
@@ -52,6 +55,7 @@ export function mergeOcrPages(pages: OcrPage[], questions: GradingQuestion[]): M
   const byNumber = new Map(questions.map((question) => [question.number, question]));
   const known = new Set(byNumber.keys());
   const answers: OcrAnswers = new Map(questions.map((question) => [question.number, null]));
+  const confidence = new Map<number, number | null>(questions.map((question) => [question.number, null]));
   const foundOn = new Map<number, number[]>();
   const unknown = new Set<number>();
   /** The written question answered last on an earlier page: where continuation text belongs. */
@@ -59,14 +63,14 @@ export function mergeOcrPages(pages: OcrPage[], questions: GradingQuestion[]): M
 
   for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
     const before: number | null = lastWritten;
-    const entries: { number: number; text: string | null }[] = page.answers.flatMap(({ number, text }) =>
+    const entries: OcrEntry[] = page.answers.flatMap(({ number, text, confidence: sure }) =>
       number === CONTINUATION
         ? before === null
           ? []
-          : splitNumbered(text ?? "", before, known)
-        : [{ number, text }],
+          : splitNumbered(text ?? "", before, known).map((part) => ({ ...part, confidence: sure }))
+        : [{ number, text, confidence: sure }],
     );
-    for (const { number, text } of entries) {
+    for (const { number, text, confidence: sure } of entries) {
       const question = byNumber.get(number);
       if (!question) {
         if (number !== CONTINUATION) unknown.add(number);
@@ -74,6 +78,10 @@ export function mergeOcrPages(pages: OcrPage[], questions: GradingQuestion[]): M
       }
       const cleaned = cleanText(text);
       if (cleaned === null) continue;
+      if (sure !== null && sure !== undefined) {
+        const lowest = confidence.get(number);
+        confidence.set(number, lowest === null || lowest === undefined ? sure : Math.min(lowest, sure));
+      }
       const seen = foundOn.get(number) ?? [];
       if (question.type === "multiple_choice") {
         if (seen.length === 0) answers.set(number, normalizeChoice(cleaned) ?? cleaned);
@@ -88,6 +96,7 @@ export function mergeOcrPages(pages: OcrPage[], questions: GradingQuestion[]): M
 
   return {
     answers,
+    confidence,
     conflicts: [...foundOn]
       .filter(([number, onPages]) => byNumber.get(number)!.type === "multiple_choice" && onPages.length > 1)
       .map(([number, onPages]) => ({ number, pages: onPages })),

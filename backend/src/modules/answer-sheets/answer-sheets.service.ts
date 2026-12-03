@@ -1,11 +1,13 @@
 import { type Database, type Queryable, withTransaction } from "../../config/database.js";
 import { HttpError } from "../../lib/http-error.js";
 import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors.js";
-import { canAccessExam } from "../exams/exams.service.js";
+import { canAccessExam, getAccessibleExam } from "../exams/exams.service.js";
+import { type GradingDeps, requestAnswerRegrade } from "../grading/grading.service.js";
 import { gradeWithoutModel } from "../grading/scoring.js";
 import type { PublicUser } from "../users/users.types.js";
 import {
   acceptSystemScores,
+  confirmAnswers,
   correctAnswer,
   findAnswerSheet,
   findAnswerText,
@@ -15,6 +17,7 @@ import {
   setCodeScore,
   setLecturerScore,
   listSheetAnswers,
+  lockSheetsForVerify,
   updateVerificationStatus,
 } from "./answer-sheets.repository.js";
 import type { AnswerSheetDetail, AnswerSheetSummary, VerificationStatus } from "./answer-sheets.types.js";
@@ -74,14 +77,17 @@ export async function setVerificationStatus(
 
 /**
  * The lecturer corrects one answer's OCR text. The answer's scores (pipeline and lecturer) and the
- * sheet's final score were based on the old text, so they are cleared: the pipeline regrades the
- * answer or the lecturer scores it again. A verified sheet must be set back to pending first.
+ * sheet's final score were based on the old text, so they are cleared. Multiple choice and exact
+ * short answers are scored again in code at once; other answers are queued for the AI to grade the
+ * new text (no new OCR) when grading can run, otherwise the lecturer scores them.
+ * A verified sheet must be set back to pending first.
  */
 export async function correctSheetAnswer(
   db: Database,
+  grading: GradingDeps,
   sheetId: number,
   questionId: number,
-  text: string | null,
+  text: string,
   user: PublicUser,
 ): Promise<AnswerSheetDetail> {
   const sheet = await getAccessibleAnswerSheet(db, sheetId, user);
@@ -107,7 +113,7 @@ export async function correctSheetAnswer(
           text,
         );
 
-  await withTransaction(db, async (client) => {
+  const changed = await withTransaction(db, async (client) => {
     const locked = await lockAnswerSheet(client, sheetId);
     if (!locked) throw new HttpError(404, "ANSWER_SHEET_NOT_FOUND", "Answer sheet not found");
     if (locked.verification_status === "verified") {
@@ -115,11 +121,13 @@ export async function correctSheetAnswer(
     }
     const current = await findAnswerText(client, sheetId, questionId);
     // Saving the same text again must not throw away the grading.
-    if ((current?.student_answer_text ?? null) === text) return;
+    if ((current?.student_answer_text ?? null) === text) return false;
     await correctAnswer(client, sheetId, questionId, text);
     if (codeGrade) await setCodeScore(client, sheetId, questionId, codeGrade);
     await recomputeSheetScore(client, sheetId, sheet.exam_id);
+    return true;
   });
+  if (changed && !codeGrade) await requestAnswerRegrade(db, grading, sheet.exam_id, sheetId);
 
   return getAnswerSheetDetail(db, sheetId, user);
 }
@@ -133,6 +141,7 @@ export async function scoreSheetAnswer(
   sheetId: number,
   questionId: number,
   points: number | null,
+  note: string | null,
   user: PublicUser,
 ): Promise<AnswerSheetDetail> {
   const sheet = await getAccessibleAnswerSheet(db, sheetId, user);
@@ -148,9 +157,70 @@ export async function scoreSheetAnswer(
     if (locked.verification_status === "verified") {
       throw new HttpError(409, "ANSWER_SHEET_VERIFIED", "The answer sheet is already verified; set it back to pending first");
     }
-    await setLecturerScore(client, sheetId, questionId, points === null ? null : points / question.points);
+    await setLecturerScore(
+      client,
+      sheetId,
+      questionId,
+      points === null ? null : points / question.points,
+      points === null ? null : note,
+    );
     await recomputeSheetScore(client, sheetId, sheet.exam_id);
   });
 
   return getAnswerSheetDetail(db, sheetId, user);
+}
+
+/** "Konfirmasi semua": the lecturer checked the OCR texts and found them correct. Scores do not change. */
+export async function confirmSheetAnswers(db: Database, sheetId: number, user: PublicUser): Promise<AnswerSheetDetail> {
+  await getAccessibleAnswerSheet(db, sheetId, user);
+  await withTransaction(db, async (client) => {
+    const locked = await lockAnswerSheet(client, sheetId);
+    if (!locked) throw new HttpError(404, "ANSWER_SHEET_NOT_FOUND", "Answer sheet not found");
+    if (locked.verification_status === "verified") {
+      throw new HttpError(409, "ANSWER_SHEET_VERIFIED", "The answer sheet is already verified; set it back to pending first");
+    }
+    await confirmAnswers(client, sheetId);
+  });
+  return getAnswerSheetDetail(db, sheetId, user);
+}
+
+/**
+ * Verifies several graded sheets of one exam at once. All or nothing: when any listed sheet cannot
+ * be verified (not in this exam, not graded, being graded), nothing changes and the problems are listed.
+ */
+export async function verifySheets(
+  db: Database,
+  examId: number,
+  sheetIds: number[],
+  user: PublicUser,
+): Promise<{ verified: number[] }> {
+  await getAccessibleExam(db, examId, user);
+  const ids = [...new Set(sheetIds)];
+  return withTransaction(db, async (client) => {
+    const sheets = await lockSheetsForVerify(client, examId, ids);
+    const found = new Map(sheets.map((sheet) => [sheet.answer_sheet_id, sheet]));
+    const problems = ids.flatMap((id): { answer_sheet_id: number; student_id: string | null; reason: string }[] => {
+      const sheet = found.get(id);
+      if (!sheet) return [{ answer_sheet_id: id, student_id: null, reason: "ANSWER_SHEET_NOT_FOUND" }];
+      if (sheet.grading_status === "queued" || sheet.grading_status === "processing") {
+        return [{ answer_sheet_id: id, student_id: sheet.student_id, reason: "GRADING_IN_PROGRESS" }];
+      }
+      if (!sheet.has_score) return [{ answer_sheet_id: id, student_id: sheet.student_id, reason: "ANSWER_SHEET_NOT_GRADED" }];
+      return [];
+    });
+    if (problems.length > 0) {
+      throw new HttpError(
+        409,
+        "SHEETS_NOT_VERIFIABLE",
+        `${problems.length} answer sheet(s) cannot be verified; nothing was changed`,
+        problems,
+      );
+    }
+    const pending = sheets.filter((sheet) => sheet.verification_status !== "verified");
+    for (const sheet of pending) {
+      await acceptSystemScores(client, sheet.answer_sheet_id);
+      await updateVerificationStatus(client, sheet.answer_sheet_id, "verified");
+    }
+    return { verified: ids };
+  });
 }

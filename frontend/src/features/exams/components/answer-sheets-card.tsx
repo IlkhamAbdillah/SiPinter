@@ -10,6 +10,14 @@ import type { Exam, UploadReport } from "../types/exam";
 import { FileDrop } from "./file-drop";
 import { Alert, Card, CardHeading, Code } from "./ui";
 
+type FileState = {
+  name: string;
+  status: "waiting" | "uploading" | "done" | "error";
+  /** 0–1 */
+  progress: number;
+  message?: string | null;
+};
+
 const MAX_PDF_MB = 20;
 const MAX_ZIP_MB = 100;
 
@@ -17,51 +25,69 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
   const router = useRouter();
   const guideDialogRef = useRef<HTMLDialogElement>(null);
   const [replace, setReplace] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [files, setFiles] = useState<FileState[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<UploadReport | null>(null);
+  const busy = files.some((file) => file.status === "waiting" || file.status === "uploading");
   const code = exam.exam_code;
 
   function closeGuide() {
     guideDialogRef.current?.close();
   }
 
-  async function upload(file: File) {
-    setError(null);
-    setReport(null);
+  function check(file: File): string | null {
     const lower = file.name.toLowerCase();
     const isZip = lower.endsWith(".zip");
-    if (!isZip && !lower.endsWith(".pdf")) {
-      setError("Unggah file PDF atau ZIP.");
-      return;
-    }
+    if (!isZip && !lower.endsWith(".pdf")) return "Bukan file PDF atau ZIP.";
     const maxMb = isZip ? MAX_ZIP_MB : MAX_PDF_MB;
-    if (file.size > maxMb * 1024 * 1024) {
-      setError(`Ukuran file melebihi batas ${maxMb} MB.`);
-      return;
-    }
-    setProgress(0);
-    try {
-      const result = await apiUpload<UploadReport>(
-        `/api/exams/${exam.exam_id}/answer-sheets/upload`,
-        file,
-        {
+    if (file.size > maxMb * 1024 * 1024) return `Ukuran file melebihi batas ${maxMb} MB.`;
+    return null;
+  }
+
+  /** Several files are sent one after another, each with its own progress. */
+  async function uploadAll(chosen: File[]) {
+    setError(null);
+    setReport(null);
+    const states: FileState[] = chosen.map((file) => {
+      const problem = check(file);
+      return { name: file.name, status: problem ? "error" : "waiting", progress: 0, message: problem };
+    });
+    setFiles(states);
+    const update = (index: number, patch: Partial<FileState>) =>
+      setFiles((current) => current.map((state, i) => (i === index ? { ...state, ...patch } : state)));
+
+    const total: UploadReport = { uploaded: [], skipped: [], grading_queued: 0 };
+    for (const [index, file] of chosen.entries()) {
+      if (states[index]!.status === "error") continue;
+      update(index, { status: "uploading" });
+      try {
+        const result = await apiUpload<UploadReport>(`/api/exams/${exam.exam_id}/answer-sheets/upload`, file, {
           fields: { replace: String(replace) },
-          onProgress: setProgress,
-        },
-      );
-      setReport(result);
-      router.refresh();
-    } catch (caught) {
-      const naming =
-        caught instanceof ApiError &&
-        ["INVALID_FILENAME", "EXAM_CODE_MISMATCH"].includes(caught.code)
-          ? ` Nama file harus ${code}.zip atau ${code}_<NIM>.pdf (file Anda: ${file.name}).`
-          : "";
-      setError(errorMessage(caught) + naming);
-    } finally {
-      setProgress(null);
+          onProgress: (fraction) => update(index, { progress: fraction }),
+        });
+        total.uploaded.push(...result.uploaded);
+        total.skipped.push(...result.skipped);
+        total.grading_queued += result.grading_queued ?? 0;
+        update(index, {
+          status: result.uploaded.length > 0 ? "done" : "error",
+          progress: 1,
+          message:
+            result.uploaded.length > 0
+              ? `${result.uploaded.length} lembar tersimpan`
+              : result.skipped.length > 0
+                ? skipReason(result.skipped[0]!.code, result.skipped[0]!.message)
+                : "Tidak ada lembar yang tersimpan",
+        });
+      } catch (caught) {
+        const naming =
+          caught instanceof ApiError && ["INVALID_FILENAME", "EXAM_CODE_MISMATCH"].includes(caught.code)
+            ? ` Nama file harus ${code}.zip, ${code}_<NIM>.pdf atau <NIM>.pdf.`
+            : "";
+        update(index, { status: "error", message: errorMessage(caught) + naming });
+      }
     }
+    setReport(total);
+    router.refresh();
   }
 
   return (
@@ -98,13 +124,15 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
         <>
           <FileDrop
             accept=".pdf,.zip,application/pdf,application/zip"
-            label="Pilih atau seret PDF / ZIP"
+            label="Pilih atau seret PDF / ZIP (bisa beberapa sekaligus)"
             hint={`PDF maks. ${MAX_PDF_MB} MB, ZIP maks. ${MAX_ZIP_MB} MB`}
-            disabled={progress !== null}
-            progress={progress}
-            onFile={upload}
+            disabled={busy}
+            progress={null}
+            multiple
+            onFiles={uploadAll}
             className="flex-1"
           />
+          {files.length > 0 && <FileProgressList files={files} />}
           <label
             className="flex items-start gap-2 font-inter-regular text-xs"
             style={{ color: extendedColor.text.primary }}
@@ -146,7 +174,8 @@ export function AnswerSheetsCard({ exam }: { exam: Exam }) {
                   <>
                     Satu ZIP berisi semua PDF: <Code>{code}.zip</Code> berisi{" "}
                     <Code>{code}_01.pdf</Code>, <Code>{code}_02.pdf</Code>, ...
-                    Untuk satu mahasiswa: <Code>{code}_&lt;NIM&gt;.pdf</Code>.
+                    Untuk satu mahasiswa: <Code>{code}_&lt;NIM&gt;.pdf</Code> atau{" "}
+                    <Code>&lt;NIM&gt;.pdf</Code>. Beberapa PDF boleh dipilih sekaligus.
                   </>
                 ) : undefined
               }
@@ -198,6 +227,8 @@ function UploadResult({ report }: { report: UploadReport }) {
         {report.skipped.length > 0 &&
           `, ${report.skipped.length} file dilewati`}
         .
+        {report.grading_queued > 0 &&
+          ` ${report.grading_queued} lembar langsung masuk antrean penilaian AI.`}
       </Alert>
       {report.skipped.length > 0 && (
         <div
@@ -236,5 +267,59 @@ function UploadResult({ report }: { report: UploadReport }) {
         </div>
       )}
     </div>
+  );
+}
+
+function FileProgressList({ files }: { files: FileState[] }) {
+  const label = (file: FileState) => {
+    if (file.status === "waiting") return "Menunggu";
+    if (file.status === "uploading") {
+      return file.progress < 1 ? `Mengunggah ${Math.round(file.progress * 100)}%` : "Memproses di server...";
+    }
+    return file.message ?? (file.status === "done" ? "Selesai" : "Gagal");
+  };
+  return (
+    <ul aria-live="polite" className="max-h-64 space-y-2 overflow-auto">
+      {files.map((file, index) => (
+        <li key={`${file.name}-${index}`} className="font-inter-regular text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate" style={{ color: extendedColor.text.primary }}>
+              {file.name}
+            </span>
+            <span
+              className="shrink-0"
+              style={{
+                color:
+                  file.status === "error"
+                    ? extendedColor.status.error
+                    : file.status === "done"
+                      ? extendedColor.status.success
+                      : extendedColor.text.secondary,
+              }}
+            >
+              {label(file)}
+            </span>
+          </div>
+          <div
+            className="mt-1 h-1.5 overflow-hidden rounded-full"
+            style={{ backgroundColor: extendedColor.surface.subtle }}
+            role="progressbar"
+            aria-label={file.name}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round((file.status === "done" ? 1 : file.progress) * 100)}
+          >
+            <div
+              className="h-full rounded-full transition-[width]"
+              style={{
+                width: `${Math.round((file.status === "done" || file.status === "error" ? 1 : file.progress) * 100)}%`,
+                backgroundColor:
+                  file.status === "error" ? extendedColor.status.error : extendedColor.action.primary,
+              }}
+            />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

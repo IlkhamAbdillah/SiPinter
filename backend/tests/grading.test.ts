@@ -129,7 +129,7 @@ describe("model output", () => {
     const model = fakeModel([result("sorry"), result('{"answers":[{"number":1,"text":"B"}]}')]);
     const log: AiCallLog[] = [];
     const page = await ocrPage(model, { mime: "image/jpeg", data: Buffer.from("img") }, 1, 1, questions, {}, log);
-    expect(page.answers).toEqual([{ number: 1, text: "B" }]);
+    expect(page.answers).toEqual([{ number: 1, text: "B", confidence: null }]);
     expect(log).toHaveLength(2);
     expect(model.requests[0]!.images).toHaveLength(1);
     expect(model.requests[0]!.jsonSchema?.name).toBe("answer_sheet_ocr");
@@ -299,7 +299,7 @@ describe("empty model answers", () => {
     const empty = () => new AiError("AI_EMPTY_RESPONSE", "empty");
     const ocrModel = fakeModel([empty(), result('{"answers":[{"number":1,"text":"B"}]}')]);
     const page = await ocrPage(ocrModel, { mime: "image/jpeg", data: Buffer.from("x") }, 4, 4, questions, {}, []);
-    expect(page.answers).toEqual([{ number: 1, text: "B" }]);
+    expect(page.answers).toEqual([{ number: 1, text: "B", confidence: null }]);
 
     const blank = await ocrPage(fakeModel([empty(), empty()]), { mime: "image/jpeg", data: Buffer.from("x") }, 4, 4, questions, {}, []);
     expect(blank.answers).toEqual([]);

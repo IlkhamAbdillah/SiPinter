@@ -3,7 +3,10 @@
 import { type DragEvent, useId, useState } from "react";
 import { extendedColor } from "@/utils/extendedColor";
 
-/** Click or drag a file onto the box. `onFile` receives exactly one file. */
+/**
+ * Click or drag a file onto the box. `onFile` receives exactly one file; with `multiple`,
+ * `onFiles` receives every chosen file instead.
+ */
 export function FileDrop({
   accept,
   label,
@@ -11,6 +14,8 @@ export function FileDrop({
   disabled,
   progress,
   onFile,
+  multiple,
+  onFiles,
   className,
 }: {
   accept: string;
@@ -19,9 +24,18 @@ export function FileDrop({
   disabled?: boolean;
   /** 0–1 while uploading, null otherwise. */
   progress: number | null;
-  onFile: (file: File) => void;
+  onFile?: (file: File) => void;
+  multiple?: boolean;
+  onFiles?: (files: File[]) => void;
   className?: string;
 }) {
+  function receive(list: FileList | null | undefined) {
+    const files = Array.from(list ?? []);
+    if (files.length === 0) return;
+    if (multiple && onFiles) onFiles(files);
+    else onFile?.(files[0]!);
+  }
+
   const inputId = useId();
   const [dragging, setDragging] = useState(false);
 
@@ -29,8 +43,7 @@ export function FileDrop({
     event.preventDefault();
     setDragging(false);
     if (disabled) return;
-    const file = event.dataTransfer.files[0];
-    if (file) onFile(file);
+    receive(event.dataTransfer.files);
   }
 
   return (
@@ -77,13 +90,14 @@ export function FileDrop({
         id={inputId}
         type="file"
         accept={accept}
+        multiple={multiple}
         disabled={disabled}
         className="sr-only"
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = event.target.files;
+          receive(files);
           // Reset so choosing the same file again still triggers a change.
           event.target.value = "";
-          if (file) onFile(file);
         }}
       />
       {progress !== null && (

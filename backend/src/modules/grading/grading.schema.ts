@@ -15,6 +15,13 @@ export const ocrOutputSchema = z.object({
       z.object({
         number: z.number().int().nonnegative(),
         text: z.string().max(MAX_ANSWER_TEXT).nullable(),
+        // How sure the model is that `text` is exactly what the student wrote. Not every model
+        // returns it; out-of-range values are clamped.
+        confidence: z
+          .number()
+          .finite()
+          .nullish()
+          .transform((value) => (value === null || value === undefined ? null : Math.min(1, Math.max(0, value)))),
       }),
     )
     .max(1000),
@@ -36,8 +43,12 @@ export const OCR_JSON_SCHEMA: JsonSchemaFormat = {
               type: ["string", "null"],
               description: "The student's answer as written, or null when blank/unreadable",
             },
+            confidence: {
+              type: ["number", "null"],
+              description: "0-1: how sure you are that text is exactly what the student wrote",
+            },
           },
-          required: ["number", "text"],
+          required: ["number", "text", "confidence"],
           additionalProperties: false,
         },
       },

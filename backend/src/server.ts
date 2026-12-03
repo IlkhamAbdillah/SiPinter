@@ -3,7 +3,7 @@ import { createPool } from "./config/database.js";
 import { getEnv } from "./config/env.js";
 import { S3Storage, UnconfiguredStorage } from "./lib/storage.js";
 import { MB } from "./lib/upload.js";
-import { GradingWorker } from "./modules/grading/grading.worker.js";
+import { defaultModelFactory, GradingWorker } from "./modules/grading/grading.worker.js";
 
 const env = getEnv();
 const pool = createPool(env);
@@ -40,6 +40,11 @@ const app = createApp({
   uploadLimits: { maxPdfBytes: env.UPLOAD_MAX_PDF_MB * MB, maxZipBytes: env.UPLOAD_MAX_ZIP_MB * MB },
   settings: { encryptionKey: env.SETTINGS_ENCRYPTION_KEY },
   notifyGrading: () => worker.notify(),
+  createModel: defaultModelFactory({
+    timeoutMs: env.GRADING_AI_TIMEOUT_SECONDS * 1000,
+    denyDataCollection: env.GRADING_DENY_DATA_COLLECTION,
+  }),
+  aiTimeoutMs: env.GRADING_AI_TIMEOUT_SECONDS * 1000,
 });
 if (!env.SETTINGS_ENCRYPTION_KEY) console.warn("[api] SETTINGS_ENCRYPTION_KEY is not set: AI provider API keys cannot be saved");
 

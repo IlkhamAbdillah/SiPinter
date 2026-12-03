@@ -8,11 +8,20 @@ import { validate } from "../../middlewares/validate.js";
 import { examParamsSchema } from "../exams/exams.schema.js";
 import { getAccessibleExam } from "../exams/exams.service.js";
 import type { QuestionType } from "../questions/questions.types.js";
-import { answerKeyTemplate, parseAnswerKeyCsv } from "./answer-key.csv.js";
+import { z } from "zod";
+import { answerKeyTemplate, CSV_COLUMNS, parseAnswerKeyCells, parseAnswerKeyCsv } from "./answer-key.csv.js";
+import { type ExtractDeps, extractQuestionPaper } from "./answer-key.extract.js";
 import { importAnswerKey } from "./answer-key.service.js";
 
 /** Mounted at `/api/exams/:examId/answer-key`, behind `requireAuth`. */
-export function answerKeyRoutes(db: Database, limits: UploadLimits): Router {
+const importRowsSchema = z.object({
+  rows: z
+    .array(z.object(Object.fromEntries(CSV_COLUMNS.map((column) => [column, z.string().max(20_000).optional()]))))
+    .min(1)
+    .max(1000),
+});
+
+export function answerKeyRoutes(db: Database, limits: UploadLimits, extract: ExtractDeps): Router {
   const router = Router({ mergeParams: true });
 
   // An empty CSV with the expected header, named after the exam code. Not JSON: the browser downloads it.
@@ -46,6 +55,22 @@ export function answerKeyRoutes(db: Database, limits: UploadLimits): Router {
     } finally {
       await upload.cleanup();
     }
+  });
+
+  // Reads the question paper PDF with the active AI provider; returns rows to review, saves nothing.
+  router.post("/extract", validate({ params: examParamsSchema }), async (_req, res) => {
+    const { examId } = res.locals.validated!.params as { examId: number };
+    const exam = await getAccessibleExam(db, examId, res.locals.user!);
+    res.json({ data: await extractQuestionPaper(db, extract, exam) });
+  });
+
+  // Same as the CSV import, with the rows as JSON (the reviewed extraction preview).
+  router.post("/rows", validate({ params: examParamsSchema, body: importRowsSchema }), async (_req, res) => {
+    const { examId } = res.locals.validated!.params as { examId: number };
+    const exam = await getAccessibleExam(db, examId, res.locals.user!);
+    const { rows } = res.locals.validated!.body as z.infer<typeof importRowsSchema>;
+    const questions = await importAnswerKey(db, examId, parseAnswerKeyCells(rows, exam.question_types));
+    res.status(201).json({ data: { ...summarize(questions), questions } });
   });
 
   return router;

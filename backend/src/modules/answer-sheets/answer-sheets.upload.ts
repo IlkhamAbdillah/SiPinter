@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Database, withTransaction } from "../../config/database.js";
 import { HttpError } from "../../lib/http-error.js";
+import { isReadablePdf } from "../../lib/pdf-render.js";
 import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors.js";
 import { deleteQuietly, type FileStorage } from "../../lib/storage.js";
 import { fileTooLarge, type ReceivedUpload, sniffKind, type UploadLimits } from "../../lib/upload.js";
@@ -50,15 +51,16 @@ export async function uploadAnswerSheets(
       "INVALID_FILENAME",
       file.kind === "zip"
         ? `Name the ZIP ${exam.exam_code}.zip`
-        : `Name the PDF ${exam.exam_code}_<NIM>.pdf, e.g. ${exam.exam_code}_01.pdf`,
+        : `Name the PDF ${exam.exam_code}_<NIM>.pdf or <NIM>.pdf, e.g. ${exam.exam_code}_01.pdf`,
     );
   }
-  if (parsed.examCode !== exam.exam_code) {
+  if (parsed.examCode !== null && parsed.examCode !== exam.exam_code) {
     throw new HttpError(422, "EXAM_CODE_MISMATCH", `This file is for exam code ${parsed.examCode}, not ${exam.exam_code}`);
   }
 
   if (parsed.kind === "pdf") {
     if (file.size > limits.maxPdfBytes) throw fileTooLarge(limits.maxPdfBytes);
+    if (!(await isReadablePdf(file.path))) throw invalidPdf();
     const sheet = await attachSheetFile(db, storage, exam.exam_id, parsed.studentId, replace, {
       path: file.path,
       size: file.size,
@@ -81,13 +83,15 @@ export async function uploadAnswerSheets(
     const skip = (code: string, message: string) => skipped.push({ filename: entry.filename, code, message });
     const name = parseSheetFilename(entry.filename);
     if (!name || name.kind !== "pdf") {
-      skip("INVALID_FILENAME", `Name the PDF ${exam.exam_code}_<NIM>.pdf`);
-    } else if (name.examCode !== exam.exam_code) {
+      skip("INVALID_FILENAME", `Name the PDF ${exam.exam_code}_<NIM>.pdf or <NIM>.pdf`);
+    } else if (name.examCode !== null && name.examCode !== exam.exam_code) {
       skip("EXAM_CODE_MISMATCH", `This file is for exam code ${name.examCode}, not ${exam.exam_code}`);
     } else if (seen.has(name.studentId)) {
       skip("DUPLICATE_STUDENT", `Another file in the ZIP is already for NIM ${name.studentId}`);
     } else if ((await sniffKind(entry.path)) !== "pdf") {
       skip("NOT_A_PDF", "The file is not a valid PDF");
+    } else if (!(await isReadablePdf(entry.path))) {
+      skip("INVALID_PDF", "The PDF is damaged and cannot be opened");
     } else {
       seen.add(name.studentId);
       accepted.push({ ...entry, studentId: name.studentId });
@@ -169,6 +173,9 @@ function checkReplaceable(
     throw new HttpError(409, "ANSWER_SHEET_HAS_FILE", "This student already has an uploaded answer sheet");
   }
 }
+
+const invalidPdf = () =>
+  new HttpError(422, "INVALID_PDF", "The PDF is damaged and cannot be opened");
 
 const unknownStudent = (studentId: string) =>
   new HttpError(422, "UNKNOWN_STUDENT", `No student with NIM ${studentId}`);

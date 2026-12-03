@@ -127,7 +127,7 @@ Applied migrations:
   0002_auth_sessions.sql
   0003_question_types_and_sheet_status.sql
   ...
-  0008_grading.sql
+  0009_review_and_confidence.sql
 ```
 
 Aman dijalankan berulang kali; jika tidak ada migrasi baru, tidak ada yang berubah. Jalankan lagi setiap kali ada file migrasi baru dari anggota tim (mis. setelah `git pull`).
@@ -190,7 +190,7 @@ npm run dev:web    # hanya frontend
 
 **Cara browser mencapai API:** browser selalu memanggil `localhost:3000/api/...`. Next.js meneruskannya ke Express di `localhost:4000`. Karena browser hanya melihat satu origin, cookie sesi tetap aman dan CORS tidak diperlukan.
 
-> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions/[examId]`), **Penilaian** (`/answer-sheets/[id]`), **Rekapitulasi** (`/results/[examId]`) dan **Pengaturan** (`/settings`, admin) sudah terhubung ke API. Dashboard masih data contoh statis. Data seed sudah berisi contoh nilai, jadi halaman Penilaian dan Rekapitulasi bisa dicoba tanpa AI.
+> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions/[examId]`), **Penilaian** (`/answer-sheets/[id]`), **Rekapitulasi** (`/results/[examId]`) dan **Pengaturan** (`/settings`, admin) sudah terhubung ke API, begitu juga Dashboard, **Kelola Akun** (`/users`) dan **Data Mahasiswa** (`/students`) untuk admin. Data seed sudah berisi contoh nilai, jadi halaman Penilaian dan Rekapitulasi bisa dicoba tanpa AI.
 
 ### Mencoba penilaian otomatis (AI)
 

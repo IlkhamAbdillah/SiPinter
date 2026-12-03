@@ -3,12 +3,15 @@ import { CreateExamDialog } from "@/features/exams/components/create-exam-dialog
 import { buttonColors, buttonVariants } from "@/components/layout/Button";
 import { Badge, formatDate } from "@/features/exams/components/ui";
 import type { Exam } from "@/features/exams/types/exam";
+import { getCurrentUser } from "@/features/auth/server/get-current-user";
 import { serverGet } from "@/lib/server-api";
 import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
 
 export default async function ExamsPage() {
-  const exams = await serverGet<Exam[]>("/api/exams");
+  const [exams, user] = await Promise.all([serverGet<Exam[]>("/api/exams"), getCurrentUser()]);
+  // Admins see every lecturer's exams, so each card names its owner.
+  const showOwner = user?.role === "admin";
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -70,6 +73,11 @@ export default async function ExamsPage() {
                 {" · "}
                 {formatDate(exam.exam_date)}
               </p>
+              {showOwner && (
+                <p className="mt-1 font-inter-regular text-[11px]" style={{ color: extendedColor.text.secondary }}>
+                  Dosen: <span style={{ color: extendedColor.text.primary }}>{exam.lecturer_name}</span>
+                </p>
+              )}
             </Link>
             {/* A recap needs at least one graded answer sheet. */}
             {exam.graded_count > 0 ? (

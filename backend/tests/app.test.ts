@@ -34,6 +34,13 @@ describe("health endpoints", () => {
     expect(res.body).toEqual({ error: { code: "DATABASE_UNAVAILABLE", message: "Database is unreachable" } });
     expect(JSON.stringify(res.body)).not.toMatch(/password|10\.0\.0\.5/);
   });
+
+  it("GET /api/health/ai answers 503 when no AI provider is active", async () => {
+    const db = fakeDb(() => Promise.resolve({ rows: [] }));
+    const res = await request(createApp({ db, corsOrigins: [] })).get("/api/health/ai");
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe("AI_PROVIDER_NOT_CONFIGURED");
+  });
 });
 
 describe("error handling", () => {

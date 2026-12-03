@@ -14,6 +14,7 @@ import {
   insertGradingRun,
   listCorrectedAnswers,
   listGradingQuestions,
+  listStoredAnswers,
   lockJobSheet,
   requeueStaleJobs,
   writeAnswer,
@@ -240,55 +241,81 @@ export class GradingWorker {
       const numberById = new Map(rows.map((row) => [row.question_id, row.question_number]));
       const typeByNumber = new Map(rows.map((row) => [row.question_number, row.question_type]));
 
-      const pdf = await storage.getObject(job.file_path, this.options.maxPdfBytes);
-      const pages = await renderPdfPages(pdf, this.options.render);
-      pageCount = pages.length;
-      log(`started: ${pages.length} page(s), ${questions.length} question(s), ${config.provider} ${config.model}`);
-      progress(`${pages.length} halaman, ${questions.length} soal. AI mulai membaca jawaban.`);
+      let answers: Map<number, string | null>;
+      let confidence: Map<number, number | null> | undefined;
+      let corrected: Awaited<ReturnType<typeof listCorrectedAnswers>>;
+      let gradeQuestions = questions;
 
-      const ocrPages: OcrPage[] = [];
-      for (const page of pages) {
+      if (job.grading_skip_ocr) {
+        // After a text correction: grade the stored texts of the answers without a score, no OCR.
+        const stored = new Map((await listStoredAnswers(db, sheetId)).map((answer) => [answer.question_id, answer]));
+        answers = new Map(
+          rows.map((row) => [row.question_number, stored.get(row.question_id)?.student_answer_text ?? null]),
+        );
+        gradeQuestions = questions.filter((question) => {
+          const answer = stored.get(questionIdByNumber.get(question.number)!);
+          return answer?.score === null && answer.lecturer_score === null;
+        });
+        corrected = await listCorrectedAnswers(db, sheetId);
+        log(`grading ${gradeQuestions.length} corrected answer(s) again, ${config.provider} ${config.model}`);
+        progress(`Menilai ulang ${gradeQuestions.length} jawaban yang dikoreksi dosen (tanpa membaca PDF lagi).`);
+      } else {
+        const pdf = await storage.getObject(job.file_path, this.options.maxPdfBytes);
+        const pages = await renderPdfPages(pdf, this.options.render);
+        pageCount = pages.length;
+        log(`started: ${pages.length} page(s), ${questions.length} question(s), ${config.provider} ${config.model}`);
+        progress(`${pages.length} halaman, ${questions.length} soal. AI mulai membaca jawaban.`);
+
+        const ocrPages: OcrPage[] = [];
+        for (const page of pages) {
+          checkStopped();
+          const result = await ocrPage(model, { mime: page.mime, data: page.data }, page.pageNumber, pages.length, questions, callOptions, calls);
+          ocrPages.push(result);
+          const last = calls.at(-1);
+          // Only entries with text count as read answers; the model also lists blank questions.
+          const read = result.answers.filter((answer) => answer.text !== null && answer.text.trim() !== "").length;
+          log(`OCR page ${page.pageNumber}/${pages.length}: ${read} answer(s) with text of ${result.answers.length} entr${result.answers.length === 1 ? "y" : "ies"}${last ? ` in ${(last.durationMs / 1000).toFixed(1)} s` : ""}`);
+          progress(
+            `Halaman ${page.pageNumber}/${pages.length} dibaca: ${read} jawaban terisi${last ? ` (${seconds(last.durationMs)})` : ""}.`,
+          );
+          // Every question has an answer already: the remaining pages are (nearly) empty, skip them. Not after
+          // a page with a written answer, which may go on over the page break.
+          const soFar = mergeOcrPages(ocrPages, questions).answers;
+          const writtenOnPage = result.answers.some(
+            ({ number, text }) => number === CONTINUATION || (text !== null && typeByNumber.get(number) !== "multiple_choice"),
+          );
+          if (
+            page.pageNumber < pages.length &&
+            !writtenOnPage &&
+            [...soFar.values()].every((answer) => answer !== null)
+          ) {
+            log(`all ${questions.length} question(s) answered, skipping page(s) ${page.pageNumber + 1}-${pages.length}`);
+            progress(`Semua soal sudah terjawab, halaman ${page.pageNumber + 1}–${pages.length} dilewati.`);
+            break;
+          }
+        }
         checkStopped();
-        const result = await ocrPage(model, { mime: page.mime, data: page.data }, page.pageNumber, pages.length, questions, callOptions, calls);
-        ocrPages.push(result);
-        const last = calls.at(-1);
-        log(`OCR page ${page.pageNumber}/${pages.length}: ${result.answers.length} answer(s)${last ? ` in ${(last.durationMs / 1000).toFixed(1)} s` : ""}`);
-        progress(
-          `Halaman ${page.pageNumber}/${pages.length} dibaca: ${result.answers.length} jawaban${last ? ` (${seconds(last.durationMs)})` : ""}.`,
-        );
-        // Every question has an answer already: the remaining pages are (nearly) empty, skip them. Not after
-        // a page with a written answer, which may go on over the page break.
-        const soFar = mergeOcrPages(ocrPages, questions).answers;
-        const writtenOnPage = result.answers.some(
-          ({ number, text }) => number === CONTINUATION || (text !== null && typeByNumber.get(number) !== "multiple_choice"),
-        );
-        if (
-          page.pageNumber < pages.length &&
-          !writtenOnPage &&
-          [...soFar.values()].every((answer) => answer !== null)
-        ) {
-          log(`all ${questions.length} question(s) answered, skipping page(s) ${page.pageNumber + 1}-${pages.length}`);
-          progress(`Semua soal sudah terjawab, halaman ${page.pageNumber + 1}–${pages.length} dilewati.`);
-          break;
+        const merged = mergeOcrPages(ocrPages, questions);
+        if (merged.unknownNumbers.length > 0) log(`ignored question number(s) not on the exam: ${merged.unknownNumbers.join(", ")}`);
+        answers = merged.answers;
+        confidence = merged.confidence;
+
+        // The lecturer's corrected text replaces what OCR read.
+        corrected = await listCorrectedAnswers(db, sheetId);
+        // Nothing read at all is far more likely a failed reading (or the wrong file) than a blank
+        // sheet: fail instead of silently scoring 0.
+        if (corrected.length === 0 && [...answers.values()].every((answer) => answer === null)) {
+          throw new GradingFailure("NO_ANSWERS_FOUND");
         }
       }
-      checkStopped();
-      const merged = mergeOcrPages(ocrPages, questions);
 
-      // The lecturer's corrected text replaces what OCR read.
-      const corrected = await listCorrectedAnswers(db, sheetId);
-      // Nothing read at all is far more likely a failed reading (or the wrong file) than a blank
-      // sheet: fail instead of silently scoring 0.
-      if (corrected.length === 0 && [...merged.answers.values()].every((answer) => answer === null)) {
-        throw new GradingFailure("NO_ANSWERS_FOUND");
-      }
-      const toGrade = new Map(merged.answers);
+      const toGrade = new Map(answers);
       for (const answer of corrected) {
         const number = numberById.get(answer.question_id);
         if (number !== undefined) toGrade.set(number, answer.student_answer_text);
       }
       progress("Menilai jawaban isian dan uraian…");
-      const grades = await gradeAnswers(model, questions, toGrade, callOptions, calls);
+      const grades = await gradeAnswers(model, gradeQuestions, toGrade, callOptions, calls);
       checkStopped();
 
       status = await withTransaction(db, async (client) => {
@@ -320,10 +347,11 @@ export class GradingWorker {
           const stale = changedSince.has(questionId);
           await writeAnswer(client, sheetId, {
             question_id: questionId,
-            text: merged.answers.get(grade.number) ?? null,
+            text: answers.get(grade.number) ?? null,
             score: stale ? null : grade.score,
             similarity: stale ? null : grade.similarity,
             note: stale ? null : grade.note,
+            ...(confidence && { confidence: confidence.get(grade.number) ?? null }),
           });
         }
         await recomputeSheetScore(client, sheetId, job.exam_id);
