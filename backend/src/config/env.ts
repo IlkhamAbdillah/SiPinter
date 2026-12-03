@@ -51,6 +51,15 @@ const envSchema = z
     S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("false"),
     UPLOAD_MAX_PDF_MB: z.coerce.number().int().min(1).max(100).default(20),
     UPLOAD_MAX_ZIP_MB: z.coerce.number().int().min(1).max(500).default(100),
+    // ---------- Settings (admin "Pengaturan" page) ----------
+    // 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts AI provider API keys stored in
+    // the database. Unset: saving an API key answers 503 SETTINGS_ENCRYPTION_NOT_CONFIGURED.
+    // Changing it makes stored keys unreadable; they then have to be entered again.
+    SETTINGS_ENCRYPTION_KEY: z
+      .string()
+      .trim()
+      .refine((value) => Buffer.from(value, "base64").length === 32, "Must be 32 bytes, base64-encoded")
+      .optional(),
   })
   .superRefine((env, ctx) => {
     if (env.DATABASE_SSL === "verify-full" && !env.DATABASE_SSL_CA_PATH) {
@@ -86,6 +95,7 @@ const envSchema = z
     APP_ORIGIN: env.APP_ORIGIN ?? "http://localhost:3000",
     SECURE_COOKIES: env.SECURE_COOKIES === undefined ? env.NODE_ENV === "production" : env.SECURE_COOKIES === "true",
     S3_FORCE_PATH_STYLE: env.S3_FORCE_PATH_STYLE === "true",
+    SETTINGS_ENCRYPTION_KEY: env.SETTINGS_ENCRYPTION_KEY ? Buffer.from(env.SETTINGS_ENCRYPTION_KEY, "base64") : undefined,
   }));
 
 export type Env = z.infer<typeof envSchema>;

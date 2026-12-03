@@ -11,14 +11,14 @@ import { type Exam, type ExamInput, QUESTION_TYPES, type QuestionType, questionT
 import { Alert, Code, FieldLabel, Hint, inputClass, inputStyle } from "./ui";
 
 type Props =
-  | { mode: "create"; exam?: undefined }
-  | { mode: "edit"; exam: Exam };
+  | { mode: "create"; exam?: undefined; onCancel?: () => void; onCreated?: () => void }
+  | { mode: "edit"; exam: Exam; onCancel?: undefined; onCreated?: undefined };
 
 /**
  * Create: name, code, date and question types; afterwards the answer-key template downloads.
  * Edit: the same fields for an existing exam.
  */
-export function ExamForm({ mode, exam }: Props) {
+export function ExamForm({ mode, exam, onCancel, onCreated }: Props) {
   const router = useRouter();
   const [name, setName] = useState(exam?.exam_name ?? "");
   const [code, setCode] = useState(exam?.exam_code ?? "");
@@ -60,6 +60,7 @@ export function ExamForm({ mode, exam }: Props) {
         setDate("");
         setTypes([]);
         setPending(false);
+        onCreated?.();
         router.refresh();
       } else {
         await apiClient.patch<Exam>(`/api/exams/${exam.exam_id}`, input);
@@ -164,8 +165,12 @@ export function ExamForm({ mode, exam }: Props) {
       )}
 
       <div className="flex justify-end gap-2 text-xs md:col-span-2">
-        {mode === "edit" && (
-          <Button variant="outline" size="sm" onClick={() => router.push(`/exams/${exam.exam_id}`)}>
+        {(mode === "edit" || onCancel) && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => (mode === "edit" ? router.push(`/exams/${exam.exam_id}`) : onCancel?.())}
+          >
             Batal
           </Button>
         )}

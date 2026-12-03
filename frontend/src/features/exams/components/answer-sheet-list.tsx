@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button } from "@/components/layout/Button";
+import { buttonColors, buttonVariants } from "@/components/layout/Button";
 import { apiClient } from "@/lib/api-client";
+import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
 import { errorMessage } from "../messages";
 import type { AnswerSheet } from "../types/exam";
@@ -111,6 +113,7 @@ export function AnswerSheetList({
                   </td>
                   <td className={cell}>{status(sheet, hasQuestions)}</td>
                   <td className={`${cell} whitespace-nowrap text-right`}>
+<<<<<<< HEAD
                     {sheet.has_file && (
                       <Button
                         variant="primary"
@@ -123,6 +126,15 @@ export function AnswerSheetList({
                         Lihat detail
                       </Button>
                     )}
+=======
+                    <Link
+                      href={`/answer-sheets/${sheet.answer_sheet_id}`}
+                      className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mr-3 h-8")}
+                      style={buttonColors.secondary}
+                    >
+                      Lihat detail
+                    </Link>
+>>>>>>> 7670b92617dd624afc4f4058cb58a5131067031d
                     <button
                       type="button"
                       onClick={() => remove(sheet)}

@@ -129,3 +129,22 @@ export function formatDate(date: string): string {
 export function formatDateTime(iso: string): string {
   return dateTimeFormatter.format(new Date(iso));
 }
+
+/** One tab of a tab bar (the parent holds `role="tablist"`). */
+export function TabButton({ active, children, onClick }: { active: boolean; children: ReactNode; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className="min-w-24 cursor-pointer rounded-lg px-4 py-2 font-inter-bold text-xs transition-colors"
+      style={{
+        color: active ? extendedColor.action.primary : extendedColor.text.secondary,
+        backgroundColor: active ? extendedColor.status["warning-surface"] : "transparent",
+      }}
+    >
+      {children}
+    </button>
+  );
+}

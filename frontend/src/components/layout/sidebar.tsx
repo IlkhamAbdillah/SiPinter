@@ -8,14 +8,19 @@ import { roleLabels, type CurrentUser } from "@/features/auth/types";
 import { extendedColor } from "@/utils/extendedColor";
 import Image from "next/image";
 
-const links = [
+type NavIconName = "dashboard" | "upload" | "settings";
+
+const links: {
+  href: string;
+  label: string;
+  icon: NavIconName;
+  adminOnly?: boolean;
+}[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { href: "/exams", label: "Ujian", icon: "upload" },
-  // { href: "/questions", label: "Penilaian", icon: "grade" },
-  { href: "/results", label: "Rekapitulasi", icon: "summary" },
-] as const;
-
-type NavIconName = (typeof links)[number]["icon"];
+  // Developer settings (AI provider, connectivity). The API also refuses non-admins.
+  { href: "/settings", label: "Pengaturan", icon: "settings", adminOnly: true },
+];
 
 function NavIcon({ name }: { name: NavIconName }) {
   const common = {
@@ -47,16 +52,10 @@ function NavIcon({ name }: { name: NavIconName }) {
           <path d="M5 14v5h14v-5" />
         </>
       )}
-      {/* {name === "grade" && (
+      {name === "settings" && (
         <>
-          <path d="M5 19V5m0 14h15" />
-          <path d="m8 15 3-4 3 2 5-7" />
-        </>
-      )} */}
-      {name === "summary" && (
-        <>
-          <rect x="5" y="4" width="14" height="16" rx="1.5" />
-          <path d="M8 8h8M8 12h8M8 16h4" />
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
         </>
       )}
     </svg>
@@ -102,30 +101,32 @@ export function Sidebar({ user }: { user: CurrentUser }) {
         aria-label="Menu utama"
         className="mt-6 flex gap-1 overflow-x-auto md:flex-col"
       >
-        {links.map(({ href, label, icon }) => {
-          const active =
-            pathname === href ||
-            (href !== "/dashboard" && pathname.startsWith(href));
-          return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 font-inter-regular text-xs transition-colors hover:bg-white/10"
-              style={{
-                backgroundColor: active
-                  ? `color-mix(in srgb, ${extendedColor.auth.ivory} 12%, transparent)`
-                  : "transparent",
-                color: active
-                  ? extendedColor.auth.ivory
-                  : extendedColor.status["info-surface"],
-              }}
-            >
-              <NavIcon name={icon} />
-              {label}
-            </Link>
-          );
-        })}
+        {links
+          .filter((link) => !link.adminOnly || user.role === "admin")
+          .map(({ href, label, icon }) => {
+            const active =
+              pathname === href ||
+              (href !== "/dashboard" && pathname.startsWith(href));
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 font-inter-regular text-xs transition-colors hover:bg-white/10"
+                style={{
+                  backgroundColor: active
+                    ? `color-mix(in srgb, ${extendedColor.auth.ivory} 12%, transparent)`
+                    : "transparent",
+                  color: active
+                    ? extendedColor.auth.ivory
+                    : extendedColor.status["info-surface"],
+                }}
+              >
+                <NavIcon name={icon} />
+                {label}
+              </Link>
+            );
+          })}
       </nav>
 
       <div

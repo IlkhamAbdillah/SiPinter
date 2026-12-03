@@ -1,22 +1,35 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { Button } from "@/components/layout/Button";
-import { Card } from "@/features/exams/components/ui";
+import { errorMessage } from "@/features/exams/messages";
+import { Alert, Badge, TabButton } from "@/features/exams/components/ui";
+import {
+  type AnswerSheet,
+  type AnswerSheetDetail,
+  QUESTION_TYPES,
+  type QuestionType,
+  questionTypeTabLabels,
+} from "@/features/exams/types/exam";
+import { apiClient } from "@/lib/api-client";
 import { extendedColor } from "@/utils/extendedColor";
 
-type ReviewTab = "multiple-choice" | "essay";
+import { AnswerCorrectionList } from "./answer-correction-list";
+import { formatScore, QuestionTypeReview, ScoreFooter } from "./question-type-review";
 
-const essayQuestions = [
-  { id: 1, maxScore: 20, semanticSimilarity: 82 },
-  { id: 2, maxScore: 20, semanticSimilarity: 82 },
-];
+type ReviewTab = "sheet" | QuestionType;
 
-const placeholderAnswer =
-  "OCR mempermudah proses ekstraksi teks dari dokumen hasil ujian sehingga dosen tidak perlu mengetik ulang jawaban. OCR juga mengurangi kesalahan input manual dan memungkinkan integrasi dengan sistem penilaian otomatis.";
+/** Review of one student's answer sheet: the scanned PDF beside the OCR answers, and the grading per question type. */
+export function AnswerSheetReview({ sheet, sheets }: { sheet: AnswerSheetDetail; sheets: AnswerSheet[] }) {
+  const router = useRouter();
+  const [tab, setTab] = useState<ReviewTab>("sheet");
+  const [error, setError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
 
+<<<<<<< HEAD
 function TabButton({
   active,
   children,
@@ -49,24 +62,28 @@ function TabButton({
     </button>
   );
 }
+=======
+  const types = QUESTION_TYPES.filter((type) => sheet.answers.some((answer) => answer.question_type === type));
+  const verified = sheet.verification_status === "verified";
+>>>>>>> 7670b92617dd624afc4f4058cb58a5131067031d
 
-function EssayQuestion({
-  questionNumber,
-  score,
-  maxScore,
-  similarityScore,
-  onScoreChange,
-}: {
-  questionNumber: number;
-  score: string;
-  maxScore: number;
-  similarityScore: number;
-  onScoreChange: (value: string) => void;
-}) {
-  const progressWidth = `${similarityScore}%`;
-  const [confirmed, setConfirmed] = useState(false);
+  async function toggleVerification() {
+    setError(null);
+    setVerifying(true);
+    try {
+      await apiClient.patch(`/api/answer-sheets/${sheet.answer_sheet_id}`, {
+        verification_status: verified ? "pending" : "verified",
+      });
+      router.refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setVerifying(false);
+    }
+  }
 
   return (
+<<<<<<< HEAD
     <Card className="p-4 sm:p-5">
       <h3
         className="font-inter-bold text-xs leading-5"
@@ -249,11 +266,32 @@ export function AnswerSheetReview({ sheetId }: { sheetId: string }) {
             className="font-inter-bold text-[11px]"
             style={{ color: extendedColor.text.primary }}
           >
+=======
+    <div className="mx-auto max-w-7xl space-y-4">
+      <Link
+        href={`/exams/${sheet.exam_id}`}
+        className="font-inter-regular text-xs"
+        style={{ color: extendedColor.action.primary }}
+      >
+        ← Kembali ke {sheet.exam_name}
+      </Link>
+
+      <header className="space-y-3">
+        <div>
+          <h1 className="font-inter-regular text-2xl" style={{ color: extendedColor.text.primary }}>
+            Penilaian
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="student" className="font-inter-bold text-[11px]" style={{ color: extendedColor.text.primary }}>
+>>>>>>> 7670b92617dd624afc4f4058cb58a5131067031d
             Mahasiswa:
           </label>
           <select
             id="student"
-            defaultValue="245678"
+            value={sheet.answer_sheet_id}
+            onChange={(event) => router.push(`/answer-sheets/${event.target.value}`)}
             className="min-w-52 rounded-lg border px-3 py-2 font-inter-regular text-xs outline-none focus:ring-2"
             style={
               {
@@ -264,12 +302,31 @@ export function AnswerSheetReview({ sheetId }: { sheetId: string }) {
               } as React.CSSProperties
             }
           >
-            <option value="245678">245678 - Budi Susanti</option>
-            <option value={sheetId}>Lembar jawaban {sheetId}</option>
+            {sheets.map((option) => (
+              <option key={option.answer_sheet_id} value={option.answer_sheet_id}>
+                {option.student_id} - {option.student_name}
+              </option>
+            ))}
           </select>
+          <Badge tone={sheet.score === null ? "neutral" : "info"}>
+            {sheet.score === null ? "Belum dinilai" : `Nilai ${formatScore(sheet.score)}/100`}
+          </Badge>
+          <Badge tone={verified ? "success" : "warning"}>{verified ? "Terverifikasi" : "Menunggu verifikasi"}</Badge>
+          <span className="ml-auto text-xs">
+            <Button
+              variant={verified ? "outline" : "primary"}
+              onClick={toggleVerification}
+              disabled={verifying || (!verified && sheet.score === null)}
+              title={!verified && sheet.score === null ? "Lembar jawaban harus dinilai dulu" : undefined}
+            >
+              {verified ? "Batalkan verifikasi" : "Verifikasi nilai"}
+            </Button>
+          </span>
         </div>
+        {error && <Alert tone="error">{error}</Alert>}
       </header>
 
+<<<<<<< HEAD
       <div
         role="tablist"
         aria-label="Jenis soal"
@@ -284,32 +341,49 @@ export function AnswerSheetReview({ sheetId }: { sheetId: string }) {
         </TabButton>
         <TabButton active={tab === "essay"} onClick={() => setTab("essay")}>
           Essay
+=======
+      <div role="tablist" aria-label="Bagian penilaian" className="flex flex-wrap gap-2">
+        <TabButton active={tab === "sheet"} onClick={() => setTab("sheet")}>
+          Lembar Jawaban
+>>>>>>> 7670b92617dd624afc4f4058cb58a5131067031d
         </TabButton>
+        {types.map((type) => (
+          <TabButton key={type} active={tab === type} onClick={() => setTab(type)}>
+            {questionTypeTabLabels[type]}
+          </TabButton>
+        ))}
       </div>
 
-      {tab === "multiple-choice" ? (
-        <MultipleChoiceReview />
+      {tab === "sheet" ? (
+        <>
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <PdfPanel sheet={sheet} />
+            <AnswerCorrectionList sheet={sheet} />
+          </div>
+          <ScoreFooter
+            label="Nilai akhir"
+            value={sheet.score === null ? "Belum dinilai" : `${formatScore(sheet.score)}/100`}
+            examId={sheet.exam_id}
+          />
+        </>
       ) : (
-        <div className="space-y-3">
-          {essayQuestions.map((question) => (
-            <EssayQuestion
-              key={question.id}
-              questionNumber={question.id}
-              maxScore={question.maxScore}
-              similarityScore={question.semanticSimilarity}
-              score={scores[question.id] ?? ""}
-              onScoreChange={(value) => updateScore(question.id, value)}
-            />
-          ))}
-          <ScoreFooter label="Nilai Essay" score={essayTotal} href="/results" />
-        </div>
+        <QuestionTypeReview
+          sheetId={sheet.answer_sheet_id}
+          examId={sheet.exam_id}
+          type={tab}
+          answers={sheet.answers.filter((answer) => answer.question_type === tab)}
+          typeScore={sheet.type_scores[tab] ?? null}
+          locked={verified}
+        />
       )}
     </div>
   );
 }
 
-function MultipleChoiceReview() {
+function PdfPanel({ sheet }: { sheet: AnswerSheetDetail }) {
+  const fileUrl = `/api/answer-sheets/${sheet.answer_sheet_id}/file`;
   return (
+<<<<<<< HEAD
     <div className="space-y-3">
       <Card>
         <h2
@@ -434,12 +508,36 @@ function ScoreFooter({
           {score}
           {suffix}
         </p>
+=======
+    <section
+      aria-label="PDF lembar jawaban"
+      className="overflow-hidden rounded-2xl border lg:sticky lg:top-4"
+      style={{ backgroundColor: extendedColor.surface.default, borderColor: extendedColor.border.default }}
+    >
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5" style={{ borderColor: extendedColor.border.default }}>
+        <h2 className="truncate font-inter-bold text-xs" style={{ color: extendedColor.text.primary }}>
+          {sheet.original_filename ?? "Lembar jawaban"}
+        </h2>
+        {sheet.has_file && (
+          <a
+            href={fileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 font-inter-regular text-[11px] underline-offset-2 hover:underline"
+            style={{ color: extendedColor.action.primary }}
+          >
+            Buka di tab baru
+          </a>
+        )}
+>>>>>>> 7670b92617dd624afc4f4058cb58a5131067031d
       </div>
-      <Link href={href}>
-        <Button size="sm" className="rounded-lg text-[11px]">
-          <span aria-hidden="true">→</span> Lanjut ke Rekapitulasi
-        </Button>
-      </Link>
-    </div>
+      {sheet.has_file ? (
+        <iframe title={`PDF lembar jawaban ${sheet.student_id}`} src={fileUrl} className="h-[75vh] w-full" />
+      ) : (
+        <p className="p-6 text-center font-inter-regular text-xs" style={{ color: extendedColor.text.secondary }}>
+          PDF lembar jawaban belum diunggah.
+        </p>
+      )}
+    </section>
   );
 }

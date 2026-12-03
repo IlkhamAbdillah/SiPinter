@@ -227,6 +227,8 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         original_filename: null,
         file_uploaded_at: null,
         score: 88.5,
+        // Earlier tests add an unanswered multiple-choice question to exam 1.
+        type_scores: { essay: 88.5, multiple_choice: null },
       });
       expect(JSON.stringify(res.body)).not.toContain("dummy/exams");
     });
@@ -238,8 +240,16 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
       expect(res.body.data).not.toHaveProperty("lecturer_id");
       expect(res.body.data.answers[0]).toMatchObject({
         question_number: 1,
+        points: 1,
+        correct_answer: expect.stringContaining("Primary key"),
         answer_id: expect.any(Number),
         student_answer_text: expect.stringContaining("Primary key"),
+        score: 0.95,
+        similarity: 0.93,
+        lecturer_score: null,
+        lecturer_scored_at: null,
+        original_answer_text: null,
+        corrected_at: null,
       });
     });
 
@@ -300,6 +310,94 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
       expect(reopened.body.data.verification_status).toBe("pending");
 
       expect((await patch("/api/answer-sheets/3", BUDI, { verification_status: "done" })).status).toBe(400);
+    });
+
+    it("lets the lecturer score answers and recomputes the sheet's final score", async () => {
+      const put = (path: string, as: string, body: object) =>
+        request(app).put(path).set("Origin", ORIGIN).set("Cookie", cookies[as]!).send(body);
+
+      // Sheet 2 (exam 1) is verified; reopen it first. Its five essay answers score 0.9 0.85 0.75 0.95 0.65.
+      expect((await put("/api/answer-sheets/2/answers/1/score", BUDI, { points: 0.5 })).body.error.code).toBe(
+        "ANSWER_SHEET_VERIFIED",
+      );
+      await patch("/api/answer-sheets/2", BUDI, { verification_status: "pending" });
+
+      // Exam 1 also has an unanswered multiple-choice question from earlier tests (counts as 0).
+      const before = (await get("/api/answer-sheets/2", BUDI)).body.data;
+      const totalPoints = before.answers.reduce((sum: number, a: { points: number }) => sum + a.points, 0);
+
+      const scored = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 1 });
+      expect(scored.status).toBe(200);
+      const answer = scored.body.data.answers.find((a: { question_id: number }) => a.question_id === 5);
+      expect(answer).toMatchObject({ score: 0.65, lecturer_score: 1, lecturer_scored_at: expect.any(String) });
+      const expected = Number((((0.9 + 0.85 + 0.75 + 0.95 + 1) / totalPoints) * 100).toFixed(2));
+      expect(scored.body.data.score).toBe(expected);
+
+      // null goes back to the pipeline's score.
+      const reset = await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: null });
+      expect(reset.body.data.answers.find((a: { question_id: number }) => a.question_id === 5).lecturer_score).toBeNull();
+      expect(reset.body.data.score).toBe(Number((((0.9 + 0.85 + 0.75 + 0.95 + 0.65) / totalPoints) * 100).toFixed(2)));
+
+      expect((await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 2 })).body.error.code).toBe(
+        "SCORE_ABOVE_POINTS",
+      );
+      expect((await put("/api/answer-sheets/2/answers/5/score", BUDI, { points: 0.123 })).status).toBe(400);
+      expect((await put("/api/answer-sheets/6/answers/11/score", BUDI, { points: 1 })).status).toBe(404);
+    });
+
+    it("lets a lecturer score an answer whose pipeline score was cleared by a correction", async () => {
+      const put = (path: string, as: string, body: object) =>
+        request(app).put(path).set("Origin", ORIGIN).set("Cookie", cookies[BUDI]!).send(body);
+      // Sheet 4 (exam 2) is verified; reopen, correct question 6, then score it.
+      await patch("/api/answer-sheets/4", BUDI, { verification_status: "pending" });
+      const corrected = await put("/api/answer-sheets/4/answers/6", BUDI, { student_answer_text: "Array berurutan." });
+      expect(corrected.body.data.score).toBeNull();
+      const scored = await put("/api/answer-sheets/4/answers/6/score", BUDI, { points: 0.5 });
+      expect(scored.body.data.score).toBe(Number((((0.5 + 0.95 + 1 + 1 + 0.7) / 5) * 100).toFixed(2)));
+    });
+
+    it("lets the lecturer correct an OCR answer, which clears the scores computed from it", async () => {
+      // Sheet 3 (pending, graded) belongs to Budi's exam 1; question 2 is in exam 1.
+      const before = await get("/api/answer-sheets/3", BUDI);
+      const ocrText = before.body.data.answers[1].student_answer_text;
+
+      const unchanged = await request(app)
+        .put("/api/answer-sheets/3/answers/2")
+        .set("Origin", ORIGIN)
+        .set("Cookie", cookies[BUDI]!)
+        .send({ student_answer_text: `  ${ocrText}  ` });
+      expect(unchanged.status).toBe(200);
+      expect(unchanged.body.data.score).toBe(70);
+
+      const put = (path: string, as: string, body: object) =>
+        request(app).put(path).set("Origin", ORIGIN).set("Cookie", cookies[as]!).send(body);
+
+      const first = await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: "Normalisasi mengurangi redundansi." });
+      expect(first.status).toBe(200);
+      expect(first.body.data).toMatchObject({ score: null, type_scores: { essay: null } });
+      expect(first.body.data.answers[1]).toMatchObject({
+        student_answer_text: "Normalisasi mengurangi redundansi.",
+        original_answer_text: ocrText,
+        score: null,
+        corrected_at: expect.any(String),
+      });
+      // Other answers keep the pipeline's scores.
+      expect(first.body.data.answers[0].score).toBe(0.8);
+
+      // A second correction keeps the original OCR text; blank text means unanswered.
+      const second = await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: "   " });
+      expect(second.body.data.answers[1]).toMatchObject({ student_answer_text: null, original_answer_text: ocrText });
+
+      expect((await put("/api/answer-sheets/3/answers/11", BUDI, { student_answer_text: "x" })).body.error.code).toBe(
+        "QUESTION_NOT_FOUND",
+      );
+      expect((await put("/api/answer-sheets/6/answers/11", BUDI, { student_answer_text: "x" })).status).toBe(404);
+      expect((await put("/api/answer-sheets/3/answers/2", BUDI, { student_answer_text: 5 })).status).toBe(400);
+
+      // Verified sheets are locked until the lecturer reopens them.
+      const verified = await put("/api/answer-sheets/1/answers/1", BUDI, { student_answer_text: "x" });
+      expect(verified.status).toBe(409);
+      expect(verified.body.error.code).toBe("ANSWER_SHEET_VERIFIED");
     });
   });
 
