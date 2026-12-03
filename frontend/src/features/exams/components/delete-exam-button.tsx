@@ -6,7 +6,13 @@ import { Button } from "@/components/layout/Button";
 import { apiClient } from "@/lib/api-client";
 import { errorMessage } from "../messages";
 
-export function DeleteExamButton({ examId, examName }: { examId: number; examName: string }) {
+export function DeleteExamButton({
+  examId,
+  examName,
+}: {
+  examId: number;
+  examName: string;
+}) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -27,7 +33,7 @@ export function DeleteExamButton({ examId, examName }: { examId: number; examNam
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={remove} disabled={pending}>
+    <Button variant="secondary" size="sm" onClick={remove} disabled={pending}>
       {pending ? "Menghapus..." : "Hapus"}
     </Button>
   );
