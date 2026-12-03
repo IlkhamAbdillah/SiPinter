@@ -1,4 +1,10 @@
-export const AI_PROVIDERS = ["anthropic", "openai", "gemini", "self_hosted"] as const;
+/** Display order on the settings page. */
+export const AI_PROVIDERS = [
+  "self_hosted",
+  "anthropic",
+  "openai",
+  "gemini",
+] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export type AiProviderSettings = {
@@ -34,36 +40,46 @@ export type ProbeResult = {
   http_status?: number;
   models?: string[];
   provider?: AiProvider;
+  /** Connectivity check of the active provider: its configured model. */
+  model?: string | null;
+  /** Self-hosted: the base URL that answered (e.g. `/v1` added to the one entered). */
+  resolved_base_url?: string;
 };
 
 export const providerInfo: Record<
   AiProvider,
-  { label: string; description: string; defaultBaseUrl: string | null; needsKey: boolean; suggestedModels: string[] }
+  {
+    label: string;
+    defaultBaseUrl: string | null;
+    needsKey: boolean;
+    suggestedModels: string[];
+  }
 > = {
   anthropic: {
-    label: "Anthropic (Claude)",
-    description: "Model Claude untuk penilaian isian dan uraian.",
+    label: "Claude",
     defaultBaseUrl: "https://api.anthropic.com/v1",
     needsKey: true,
-    suggestedModels: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+    suggestedModels: [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "claude-fable-5-2",
+    ],
   },
   openai: {
     label: "OpenAI",
-    description: "Model GPT.",
     defaultBaseUrl: "https://api.openai.com/v1",
     needsKey: true,
     suggestedModels: [],
   },
   gemini: {
-    label: "Google Gemini",
-    description: "Model Gemini.",
+    label: "Gemini",
     defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
     needsKey: true,
     suggestedModels: [],
   },
   self_hosted: {
-    label: "Self-hosted / lokal",
-    description: "Server OpenAI-compatible sendiri, mis. Ollama (http://host:11434/v1) atau vLLM. API key opsional.",
+    label: "Lokal",
     defaultBaseUrl: null,
     needsKey: false,
     suggestedModels: [],
@@ -71,10 +87,15 @@ export const providerInfo: Record<
 };
 
 /** Indonesian text for a check result. */
-export function probeMessage(result: ProbeResult, notConfigured = "Belum dikonfigurasi"): string {
+export function probeMessage(
+  result: ProbeResult,
+  notConfigured = "Belum dikonfigurasi",
+): string {
   switch (result.code) {
     case "OK":
-      return result.models ? `Terhubung · ${result.models.length} model tersedia` : "Terhubung";
+      return result.models
+        ? `Terhubung · ${result.models.length} model tersedia`
+        : "Terhubung";
     case "MODEL_NOT_FOUND":
       return "Terhubung, tetapi model yang dipilih tidak ada di daftar provider";
     case "NOT_CONFIGURED":

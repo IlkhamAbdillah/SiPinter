@@ -25,7 +25,7 @@ const app = createApp({
   trustProxy: env.NODE_ENV === "production",
   storage,
   uploadLimits: { maxPdfBytes: env.UPLOAD_MAX_PDF_MB * MB, maxZipBytes: env.UPLOAD_MAX_ZIP_MB * MB },
-  settings: { encryptionKey: env.SETTINGS_ENCRYPTION_KEY, aiServiceUrl: env.AI_SERVICE_URL },
+  settings: { encryptionKey: env.SETTINGS_ENCRYPTION_KEY },
 });
 if (!env.SETTINGS_ENCRYPTION_KEY) console.warn("[api] SETTINGS_ENCRYPTION_KEY is not set: AI provider API keys cannot be saved");
 

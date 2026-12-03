@@ -99,7 +99,7 @@ PDF soal dan lembar jawaban disimpan di bucket S3 (`sipinter-storage`, region `a
    aws ec2 modify-instance-metadata-options --instance-id <id> \
      --http-tokens required --http-put-response-hop-limit 2 --http-endpoint enabled
    ```
-4. **`.env.production`**: `S3_BUCKET=sipinter-storage` dan `AWS_REGION=ap-southeast-1`. **Jangan** isi `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`; jika ada, SDK memakainya dan bukan role. Backend menolak start di produksi tanpa `S3_BUCKET`. Untuk halaman **Pengaturan** (admin), tambahkan juga `SETTINGS_ENCRYPTION_KEY` (hasil `openssl rand -base64 32`; simpan cadangannya, karena jika hilang/berubah semua API key AI harus diisi ulang) dan, setelah AI service ada, `AI_SERVICE_URL`. Keduanya opsional: tanpa key, API tetap jalan tetapi API key AI tidak bisa disimpan.
+4. **`.env.production`**: `S3_BUCKET=sipinter-storage` dan `AWS_REGION=ap-southeast-1`. **Jangan** isi `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`; jika ada, SDK memakainya dan bukan role. Backend menolak start di produksi tanpa `S3_BUCKET`. Untuk halaman **Pengaturan** (admin), tambahkan juga `SETTINGS_ENCRYPTION_KEY` (hasil `openssl rand -base64 32`; simpan cadangannya, karena jika hilang/berubah semua API key AI harus diisi ulang) Opsional: tanpa key, API tetap jalan tetapi API key AI tidak bisa disimpan.
 5. **nginx**: `client_max_body_size` harus lebih besar dari batas ZIP (lihat bagian 4).
 
 Setelah mengubah `.env.production`: `docker compose up -d --force-recreate --wait backend && docker compose exec -T nginx nginx -s reload`.

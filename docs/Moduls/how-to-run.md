@@ -185,7 +185,7 @@ npm run dev:web    # hanya frontend
 
 **Cara browser mencapai API:** browser selalu memanggil `localhost:3000/api/...`. Next.js meneruskannya ke Express di `localhost:4000`. Karena browser hanya melihat satu origin, cookie sesi tetap aman dan CORS tidak diperlukan.
 
-> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions`), **Penilaian** (`/answer-sheets/[id]`: PDF lembar jawaban di samping jawaban hasil OCR yang bisa dikoreksi dosen, tab per tipe soal dengan nilai dosen per soal untuk isian/uraian, verifikasi) dan **Rekapitulasi** (`/results`) sudah terhubung ke API. Dashboard masih data contoh statis. Nilai baru muncul setelah pipeline penilaian (AI service) tersedia; data seed sudah berisi contoh nilai.
+> **Catatan:** halaman **Ujian**, **Soal & Kunci Jawaban** (`/questions`), **Penilaian** (`/answer-sheets/[id]`: PDF lembar jawaban di samping jawaban hasil OCR yang bisa dikoreksi dosen, tab per tipe soal dengan nilai dosen per soal untuk isian/uraian, verifikasi) dan **Rekapitulasi** (`/results`) sudah terhubung ke API. Dashboard masih data contoh statis. Nilai baru muncul setelah pipeline penilaian (backend → AI provider) tersedia; data seed sudah berisi contoh nilai.
 
 Mencoba upload lembar jawaban dengan data seed (mahasiswa NIM `01`–`99` tersedia): buka ujian, lihat kodenya (mis. `basdat2026`), lalu unggah `basdat2026_01.pdf` atau ZIP `basdat2026.zip` berisi `basdat2026_01.pdf`, `basdat2026_02.pdf`, ... Nama file wajib mengikuti pola ini; isinya harus PDF sungguhan.
 
@@ -299,7 +299,6 @@ Semua dijalankan dari root repository.
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | – (contoh: `local-dev`) | Hanya untuk S3 mock (nilai bebas). Di EC2 kredensial datang dari IAM role, jangan diisi |
 | `UPLOAD_MAX_PDF_MB` / `UPLOAD_MAX_ZIP_MB` | `20` / `100` | Batas ukuran upload |
 | `SETTINGS_ENCRYPTION_KEY` | – | 32 byte acak, base64 (`openssl rand -base64 32`). Mengenkripsi API key AI provider yang disimpan dari halaman Pengaturan. Kosong = API key tidak bisa disimpan (`503`). Jika diganti, API key tersimpan harus diisi ulang |
-| `AI_SERVICE_URL` | – | Alamat AI service (OCR + penilaian) untuk tes konektivitas, mis. `http://ai-service:8000`. Kosong = "belum dikonfigurasi" |
 | `API_INTERNAL_URL` | `http://localhost:4000` | Alamat API yang dipakai Next.js dari sisi server. Set di environment atau `frontend/.env.local`, bukan di `backend/.env` |
 
 Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. Konfigurasi produksi di EC2 memakai `.env.production`; lihat [Deployment ke EC2](deployment.html).

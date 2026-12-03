@@ -10,14 +10,19 @@ export type AiProviderRow = {
   updated_at: string;
 };
 
-export async function listProviderRows(db: Queryable): Promise<AiProviderRow[]> {
+export async function listProviderRows(
+  db: Queryable,
+): Promise<AiProviderRow[]> {
   const { rows } = await db.query<AiProviderRow>(
     "SELECT provider, model, base_url, api_key_encrypted, is_active, updated_at FROM ai_provider_settings",
   );
   return rows;
 }
 
-export async function findProviderRow(db: Queryable, provider: AiProvider): Promise<AiProviderRow | undefined> {
+export async function findProviderRow(
+  db: Queryable,
+  provider: AiProvider,
+): Promise<AiProviderRow | undefined> {
   const { rows } = await db.query<AiProviderRow>(
     `SELECT provider, model, base_url, api_key_encrypted, is_active, updated_at
        FROM ai_provider_settings WHERE provider = $1`,
@@ -26,7 +31,9 @@ export async function findProviderRow(db: Queryable, provider: AiProvider): Prom
   return rows[0];
 }
 
-export async function findActiveProviderRow(db: Queryable): Promise<AiProviderRow | undefined> {
+export async function findActiveProviderRow(
+  db: Queryable,
+): Promise<AiProviderRow | undefined> {
   const { rows } = await db.query<AiProviderRow>(
     `SELECT provider, model, base_url, api_key_encrypted, is_active, updated_at
        FROM ai_provider_settings WHERE is_active`,
@@ -36,7 +43,10 @@ export async function findActiveProviderRow(db: Queryable): Promise<AiProviderRo
 
 export async function saveProviderRow(
   db: Queryable,
-  row: Pick<AiProviderRow, "provider" | "model" | "base_url" | "api_key_encrypted">,
+  row: Pick<
+    AiProviderRow,
+    "provider" | "model" | "base_url" | "api_key_encrypted"
+  >,
   userId: number,
 ): Promise<void> {
   await db.query(
@@ -53,8 +63,14 @@ export async function saveProviderRow(
 }
 
 /** Makes `provider` the only active one, or deactivates all when it is null. */
-export async function setActiveProvider(db: Queryable, provider: AiProvider | null, userId: number): Promise<void> {
-  await db.query("UPDATE ai_provider_settings SET is_active = false WHERE is_active");
+export async function setActiveProvider(
+  db: Queryable,
+  provider: AiProvider | null,
+  userId: number,
+): Promise<void> {
+  await db.query(
+    "UPDATE ai_provider_settings SET is_active = false WHERE is_active",
+  );
   if (provider) {
     await db.query(
       "UPDATE ai_provider_settings SET is_active = true, updated_by = $2, updated_at = now() WHERE provider = $1",

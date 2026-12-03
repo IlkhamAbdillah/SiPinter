@@ -107,8 +107,8 @@ Error tak terduga selalu dikembalikan sebagai `500 INTERNAL_ERROR` tanpa detail 
 Aturan data ujian:
 
 - Dosen hanya bisa melihat dan mengubah ujian miliknya (beserta soal dan lembar jawabannya). Admin bisa mengakses semua ujian. Ujian milik orang lain dijawab `404`, sama seperti ujian yang tidak ada.
-- `question_type`: `multiple_choice`, `short_answer`, atau `essay` (sesuai grader di AI service). `verification_status`: `pending` (belum ditinjau dosen) atau `verified`. Keduanya juga dijaga `CHECK` constraint di migrasi `0003`.
-- Jawaban (`answers`) dan nilai (`scores`) hanya bisa dibaca lewat API. Keduanya nanti ditulis oleh pipeline penilaian (AI service), bukan dikirim dari browser.
+- `question_type`: `multiple_choice`, `short_answer`, atau `essay` (menentukan cara penilaian). `verification_status`: `pending` (belum ditinjau dosen) atau `verified`. Keduanya juga dijaga `CHECK` constraint di migrasi `0003`.
+- Jawaban (`answers`) dan nilai (`scores`) hanya bisa dibaca lewat API. Keduanya nanti ditulis oleh pipeline penilaian (backend memanggil AI provider), bukan dikirim dari browser.
 - `exam_code`: 3–30 huruf kecil/angka, tanpa `_`, unik di seluruh sistem. Nama file upload lembar jawaban diawali kode ini.
 - `question_types`: format soal yang dicentang saat membuat ujian; soal hanya boleh bertipe ini. Setiap soal punya bobot `points` (default 1).
 - `file_path` / `question_paper_path` (lokasi PDF di S3) tidak pernah dikirim ke client; API hanya memberi `has_file` / `question_paper` dan URL presigned berumur pendek.
@@ -177,4 +177,4 @@ Saat menyiapkan RDS:
 
 Sudah: struktur frontend/backend terpisah dengan Dockerfile masing-masing, Nginx, Docker Compose produksi, CI/CD GitHub Actions ke EC2 (GHCR + SSH), API Express (env validation, error handling, health check, pool `pg`), migrasi + seed, user database least-privilege, API client di frontend, autentikasi (login/logout/sesi) dan otorisasi berbasis role, manajemen akun oleh admin, API ujian/soal/kunci jawaban/lembar jawaban/hasil (CRUD + kepemilikan), kode ujian + format soal + bobot, impor kunci jawaban dari CSV, upload PDF soal dan lembar jawaban (PDF/ZIP) ke S3, halaman frontend Ujian (daftar, tambah, edit, detail dengan tiga upload dan daftar mahasiswa).
 
-Belum: AI service Python (FastAPI: OCR + penilaian) dan queue/worker, penulisan jawaban & nilai oleh pipeline, halaman frontend penilaian/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.
+Belum: penilaian otomatis (backend mengirim lembar jawaban ke AI provider untuk OCR + penilaian), penulisan jawaban & nilai oleh pipeline, halaman frontend penilaian/hasil dan manajemen akun, komponen shadcn/ui, HTTPS (domain + sertifikat), dan dokumentasi backup.

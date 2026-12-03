@@ -339,7 +339,7 @@ Error: `404 QUESTION_PAPER_NOT_FOUND`, `415 UNSUPPORTED_FILE_TYPE`, `413 FILE_TO
 
 ## Answer sheets & hasil
 
-Satu lembar jawaban = jawaban satu mahasiswa untuk satu ujian. Jawaban (`answers`) dan nilai (`score`) diisi oleh pipeline penilaian otomatis (AI service). Dari browser, dosen bisa **mengoreksi teks jawaban** jika hasil OCR salah (lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr)) dan **menetapkan nilai tiap soal** yang menggantikan skor sistem (lihat [nilai dosen](#nilai-dosen-per-soal)); nilai akhir lembar selalu dihitung API dari nilai per soal. PDF diunggah lewat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip); `has_file` menunjukkan apakah PDF sudah ada (lokasi file di S3 tidak pernah dikirim ke client).
+Satu lembar jawaban = jawaban satu mahasiswa untuk satu ujian. Jawaban (`answers`) dan nilai (`score`) diisi oleh pipeline penilaian otomatis (backend memanggil AI provider aktif). Dari browser, dosen bisa **mengoreksi teks jawaban** jika hasil OCR salah (lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr)) dan **menetapkan nilai tiap soal** yang menggantikan skor sistem (lihat [nilai dosen](#nilai-dosen-per-soal)); nilai akhir lembar selalu dihitung API dari nilai per soal. PDF diunggah lewat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip); `has_file` menunjukkan apakah PDF sudah ada (lokasi file di S3 tidak pernah dikirim ke client).
 
 Objek ringkasan lembar jawaban:
 
@@ -495,7 +495,7 @@ Halaman **Pengaturan** untuk developer/admin. Semua endpoint di bawah `/api/sett
 
 ### AI provider
 
-Provider yang didukung: `anthropic`, `openai`, `gemini`, `self_hosted` (server OpenAI-compatible, mis. Ollama `http://host:11434/v1`). API key disimpan **terenkripsi** (AES-256-GCM dengan `SETTINGS_ENCRYPTION_KEY`) dan tidak pernah dikirim balik; respons hanya berisi `has_api_key`. Maksimal satu provider aktif; AI service nantinya memakai provider aktif ini.
+Provider yang didukung: `anthropic`, `openai`, `gemini`, `self_hosted` (server OpenAI-compatible, mis. Ollama `http://host:11434/v1`). API key disimpan **terenkripsi** (AES-256-GCM dengan `SETTINGS_ENCRYPTION_KEY`) dan tidak pernah dikirim balik; respons hanya berisi `has_api_key`. Maksimal satu provider aktif; Pipeline penilaian (OCR + penilaian) nantinya memakai provider aktif ini.
 
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
@@ -517,13 +517,13 @@ Provider yang didukung: `anthropic`, `openai`, `gemini`, `self_hosted` (server O
 }
 ```
 
-`base_url` harus `http`/`https`, tanpa alamat link-local (`169.254.x.x`, metadata EC2). Kosong = endpoint resmi provider.
+`base_url` harus `http`/`https`, tanpa alamat link-local (`169.254.x.x`, metadata EC2). Kosong = endpoint resmi provider. Untuk `self_hosted`, jika `{base_url}/models` menjawab 404 API juga mencoba `{base_url}/v1/models` lalu `/api/tags` (Ollama); base URL yang berhasil dikembalikan sebagai `resolved_base_url` (tidak otomatis disimpan).
 
 Error: `400 VALIDATION_ERROR`, `409 AI_PROVIDER_INCOMPLETE` (`details.missing`: `model` / `api_key` / `base_url`; juga saat field yang dibutuhkan provider aktif dihapus), `503 SETTINGS_ENCRYPTION_NOT_CONFIGURED` (menyimpan API key tanpa `SETTINGS_ENCRYPTION_KEY`).
 
 ### Tes konektivitas
 
-`GET /api/settings/connectivity/:target`, `target` ∈ `database` (`SELECT 1`), `storage` (tulis lalu hapus objek kecil `_connectivity/probe.txt` di S3), `ai_service` (`GET {AI_SERVICE_URL}/health`), `ai_provider` (tes provider aktif). Browser → nginx → frontend/backend dites langsung dari browser.
+`GET /api/settings/connectivity/:target`, `target` ∈ `database` (`SELECT 1`), `storage` (tulis lalu hapus objek kecil `_connectivity/probe.txt` di S3), `ai_provider` (tes provider aktif). Browser → nginx → frontend/backend dites langsung dari browser.
 
 Endpoint tes (termasuk `POST .../test`) selalu menjawab `200`; hasilnya ada di `status`:
 

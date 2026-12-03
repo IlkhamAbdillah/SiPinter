@@ -19,9 +19,6 @@ export default async function SettingsPage() {
         <h1 className="font-inter-regular text-2xl" style={{ color: extendedColor.text.primary }}>
           Pengaturan
         </h1>
-        <p className="mt-1 font-inter-regular text-xs" style={{ color: extendedColor.text.secondary }}>
-          Khusus admin: provider AI untuk penilaian otomatis dan tes konektivitas seluruh layanan.
-        </p>
       </header>
       <SettingsTabs ai={ai} />
     </div>

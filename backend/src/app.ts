@@ -28,7 +28,7 @@ export type AppOptions = {
   /** Where uploaded files go (S3 in production). Without it, uploads fail with 503. */
   storage?: FileStorage;
   uploadLimits?: Partial<UploadLimits>;
-  /** Admin settings: encryption key for stored API keys, AI service URL, outbound fetch (tests). */
+  /** Admin settings: encryption key for stored API keys, outbound fetch (tests). */
   settings?: Partial<SettingsDeps>;
 };
 

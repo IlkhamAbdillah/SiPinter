@@ -60,8 +60,6 @@ const envSchema = z
       .trim()
       .refine((value) => Buffer.from(value, "base64").length === 32, "Must be 32 bytes, base64-encoded")
       .optional(),
-    // Base URL of the AI service (OCR + grading), checked by the connectivity test. Optional.
-    AI_SERVICE_URL: z.url().optional(),
   })
   .superRefine((env, ctx) => {
     if (env.DATABASE_SSL === "verify-full" && !env.DATABASE_SSL_CA_PATH) {

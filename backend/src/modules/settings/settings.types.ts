@@ -1,5 +1,10 @@
 /** Matches the CHECK constraint in migration 0007. */
-export const AI_PROVIDERS = ["anthropic", "openai", "gemini", "self_hosted"] as const;
+export const AI_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "gemini",
+  "self_hosted",
+] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /** One provider's settings as the browser sees them: the API key itself never leaves the server. */
@@ -19,7 +24,11 @@ export type AiSettings = {
   providers: AiProviderSettings[];
 };
 
-export const CONNECTIVITY_TARGETS = ["database", "storage", "ai_service", "ai_provider"] as const;
+export const CONNECTIVITY_TARGETS = [
+  "database",
+  "storage",
+  "ai_provider",
+] as const;
 export type ConnectivityTarget = (typeof CONNECTIVITY_TARGETS)[number];
 
 /**
@@ -45,4 +54,8 @@ export type ProbeResult = {
   models?: string[];
   /** AI provider checks: which provider was tested. */
   provider?: AiProvider;
+  /** Connectivity check of the active provider: its configured model. */
+  model?: string | null;
+  /** Self-hosted: the base URL that answered, when it differs from the one given (e.g. `/v1` added). */
+  resolved_base_url?: string;
 };
