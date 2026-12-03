@@ -275,6 +275,7 @@ Semua dijalankan dari root repository.
 | `npm run db:migrate` | Terapkan migrasi yang belum dijalankan |
 | `npm run db:seed` | Kosongkan tabel dan isi ulang data contoh |
 | `npm run user:create -- --name "Nama" --email a@kampus.ac.id --role admin` | Buat akun baru; password ditanyakan tanpa ditampilkan |
+| `npm run grading:try -- --pdf lembar.pdf --key kunci.csv` | Uji OCR + penilaian AI pada satu lembar jawaban tanpa database/S3 (model via OpenRouter, butuh `OPENROUTER_API_KEY` di `backend/.env`). `--help` untuk opsi |
 
 ## 9. Konfigurasi `backend/.env`
 
@@ -299,6 +300,12 @@ Semua dijalankan dari root repository.
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | – (contoh: `local-dev`) | Hanya untuk S3 mock (nilai bebas). Di EC2 kredensial datang dari IAM role, jangan diisi |
 | `UPLOAD_MAX_PDF_MB` / `UPLOAD_MAX_ZIP_MB` | `20` / `100` | Batas ukuran upload |
 | `SETTINGS_ENCRYPTION_KEY` | – | 32 byte acak, base64 (`openssl rand -base64 32`). Mengenkripsi API key AI provider yang disimpan dari halaman Pengaturan. Kosong = API key tidak bisa disimpan (`503`). Jika diganti, API key tersimpan harus diisi ulang |
+| `GRADING_ENABLED` | `true` | Worker penilaian otomatis (AI) di proses backend. `false` = lembar di antrean tidak diproses |
+| `GRADING_CONCURRENCY` | `1` | Jumlah lembar yang dinilai bersamaan. Model gratis punya batas request, jadi biarkan `1` |
+| `GRADING_AI_TIMEOUT_SECONDS` | `180` | Batas waktu satu panggilan model (satu halaman / satu kelompok soal) |
+| `GRADING_PDF_DPI` / `GRADING_MAX_PAGES` | `150` / `20` | Resolusi gambar halaman yang dikirim ke AI / batas halaman per lembar |
+| `GRADING_DENY_DATA_COLLECTION` | `false` | OpenRouter: hanya provider yang tidak menyimpan/melatih dengan data. Kebanyakan model `:free` tidak punya provider seperti itu |
+| `OPENROUTER_API_KEY` | – | Hanya untuk skrip `npm run grading:try` di laptop. Server tidak membacanya (API key aplikasi diisi di halaman Pengaturan) |
 | `API_INTERNAL_URL` | `http://localhost:4000` | Alamat API yang dipakai Next.js dari sisi server. Set di environment atau `frontend/.env.local`, bukan di `backend/.env` |
 
 Jangan pernah meng-commit `.env` atau menaruh password asli di `.env.example`. Konfigurasi produksi di EC2 memakai `.env.production`; lihat [Deployment ke EC2](deployment.html).

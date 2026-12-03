@@ -19,7 +19,8 @@
     "db:down": "docker compose -f docker-compose.dev.yml down",
     "db:migrate": "npm run db:migrate --prefix backend",
     "db:seed": "npm run db:seed --prefix backend",
-    "user:create": "npm run user:create --prefix backend --"
+    "user:create": "npm run user:create --prefix backend --",
+    "grading:try": "npm run grading:try --prefix backend --"
   },
   "devDependencies": {
     "concurrently": "^10.0.6"

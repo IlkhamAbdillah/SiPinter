@@ -13,17 +13,20 @@
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
     "user:create": "tsx --env-file-if-exists=.env src/db/create-user.ts",
+    "grading:try": "tsx --env-file-if-exists=.env src/scripts/grading-try.ts",
     "db:migrate:prod": "node dist/db/migrate.js",
     "user:create:prod": "node dist/db/create-user.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1181.0",
     "@aws-sdk/s3-request-presigner": "^3.1181.0",
+    "@napi-rs/canvas": "^1.2.1",
     "busboy": "^1.6.0",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "yauzl": "^3.4.0",
     "zod": "^4.6.7"
@@ -47,6 +50,6 @@
     "yazl": "^3.3.1"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   }
 }

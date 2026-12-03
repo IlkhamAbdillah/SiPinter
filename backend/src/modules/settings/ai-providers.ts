@@ -11,6 +11,7 @@ export const DEFAULT_BASE_URLS: Record<AiProvider, string | null> = {
   gemini: "https://generativelanguage.googleapis.com/v1beta",
   // OpenAI-compatible server, e.g. Ollama at http://host:11434/v1 or vLLM.
   self_hosted: null,
+  openrouter: "https://openrouter.ai/api/v1",
 };
 
 /** Providers that cannot be called without an API key. */
@@ -19,7 +20,11 @@ export const REQUIRES_API_KEY: Record<AiProvider, boolean> = {
   openai: true,
   gemini: true,
   self_hosted: false,
+  openrouter: true,
 };
+
+/** Providers the grading pipeline can call (OpenAI-compatible chat completions with images). */
+export const GRADING_PROVIDERS: readonly AiProvider[] = ["openrouter", "openai", "self_hosted"];
 
 function modelsRequest(
   provider: AiProvider,
@@ -36,6 +41,7 @@ function modelsRequest(
       if (apiKey) headers["x-goog-api-key"] = apiKey;
       return { url: `${baseUrl}/models?pageSize=1000`, headers };
     case "openai":
+    case "openrouter":
     case "self_hosted":
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       return { url: `${baseUrl}/models`, headers };
@@ -52,8 +58,18 @@ function modelIds(provider: AiProvider, body: unknown): string[] {
         : [],
     );
   }
-  const data = (body as { data?: { id?: unknown }[] } | null)?.data ?? [];
-  return data.flatMap((model) =>
+  type ModelEntry = { id?: unknown; architecture?: { input_modalities?: unknown } };
+  const data = (body as { data?: ModelEntry[] } | null)?.data ?? [];
+  // OpenRouter lists hundreds of models; grading needs ones that read images.
+  const usable =
+    provider === "openrouter"
+      ? data.filter(
+          (model) =>
+            Array.isArray(model.architecture?.input_modalities) &&
+            model.architecture.input_modalities.includes("image"),
+        )
+      : data;
+  return usable.flatMap((model) =>
     typeof model.id === "string" ? [model.id] : [],
   );
 }
@@ -152,6 +168,12 @@ export async function probeProvider(
     };
   }
 
+  // OpenRouter's model list is public, so it proves nothing about the key; its key endpoint does.
+  if (provider === "openrouter") {
+    const keyCheck = await checkOpenRouterKey(fetchImpl, settings.baseUrl, headers);
+    if (keyCheck) return { ...keyCheck, latency_ms, provider };
+  }
+
   const body = await response!.json().catch(() => null);
   const models = (
     used.format === "ollama"
@@ -174,4 +196,28 @@ export async function probeProvider(
       resolved_base_url: used.baseUrl,
     }),
   };
+}
+
+async function checkOpenRouterKey(
+  fetchImpl: FetchLike,
+  baseUrl: string,
+  headers: Record<string, string>,
+): Promise<Pick<ProbeResult, "status" | "code" | "http_status"> | null> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}/key`, {
+      headers,
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      redirect: "error",
+    });
+  } catch {
+    return { status: "down", code: "UNREACHABLE" };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { status: "down", code: "AUTH_REJECTED", http_status: response.status };
+  }
+  if (!response.ok) {
+    return { status: "down", code: "HTTP_ERROR", http_status: response.status };
+  }
+  return null;
 }

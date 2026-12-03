@@ -4,6 +4,7 @@ import type { AnswerSheetSummary, SheetAnswer, VerificationStatus } from "./answ
 const SUMMARY_COLUMNS = `
   s.answer_sheet_id, s.exam_id, s.student_id, st.name AS student_name, s.verification_status,
   (s.file_path IS NOT NULL) AS has_file, s.original_filename, s.file_uploaded_at, sc.score,
+  s.grading_status, s.grading_error, s.graded_at,
   COALESCE((
     SELECT json_object_agg(t.question_type, t.score)
       FROM (
@@ -53,7 +54,7 @@ export async function listSheetAnswers(db: Queryable, sheetId: number, examId: n
   const { rows } = await db.query<SheetAnswer>(
     `SELECT q.question_id, q.question_number, q.question_type, q.question_text, q.points::float8 AS points,
             k.correct_answer, a.answer_id, a.student_answer_text, a.score, a.similarity,
-            a.lecturer_score, a.lecturer_scored_at, a.original_answer_text, a.corrected_at
+            a.lecturer_score, a.lecturer_scored_at, a.original_answer_text, a.corrected_at, a.grading_note
        FROM questions q
        LEFT JOIN answer_keys k ON k.question_id = q.question_id
        LEFT JOIN answers a ON a.question_id = q.question_id AND a.answer_sheet_id = $1
@@ -103,12 +104,26 @@ export async function correctAnswer(db: Queryable, sheetId: number, questionId: 
             student_answer_text = EXCLUDED.student_answer_text,
             score = NULL,
             similarity = NULL,
+            grading_note = NULL,
             lecturer_score = NULL,
             lecturer_scored_at = NULL,
             corrected_at = now()`,
     [sheetId, questionId, text],
   );
   await db.query("DELETE FROM scores WHERE answer_sheet_id = $1", [sheetId]);
+}
+
+/** Score computed in code for a corrected answer (multiple choice, blank, exact short answer). */
+export async function setCodeScore(
+  db: Queryable,
+  sheetId: number,
+  questionId: number,
+  grade: { score: number; similarity: number | null },
+) {
+  await db.query(
+    "UPDATE answers SET score = $3, similarity = $4 WHERE answer_sheet_id = $1 AND question_id = $2",
+    [sheetId, questionId, grade.score, grade.similarity],
+  );
 }
 
 /** The lecturer's score for one answer (fraction of the question's points), or null to fall back to the pipeline's. */
@@ -155,6 +170,24 @@ export async function insertAnswerSheet(db: Queryable, examId: number, studentId
     [examId, studentId],
   );
   return rows[0]!.answer_sheet_id;
+}
+
+/**
+ * On verification the lecturer accepts the system scores of short answers and essays as their own,
+ * so every such question shows a saved lecturer score. Multiple choice stays scored by the key.
+ */
+export async function acceptSystemScores(db: Queryable, sheetId: number): Promise<void> {
+  await db.query(
+    `UPDATE answers a
+        SET lecturer_score = a.score, lecturer_scored_at = now()
+       FROM questions q
+      WHERE q.question_id = a.question_id
+        AND a.answer_sheet_id = $1
+        AND q.question_type <> 'multiple_choice'
+        AND a.lecturer_score IS NULL
+        AND a.score IS NOT NULL`,
+    [sheetId],
+  );
 }
 
 export async function updateVerificationStatus(
@@ -225,8 +258,19 @@ export async function setSheetFile(
   );
 }
 
-/** Grading output of the old file no longer applies to a new one. */
+/**
+ * Grading output of the old file no longer applies to a new one. A sheet waiting in (or going
+ * through) the grading queue stays there: the worker notices the new file and grades that one.
+ */
 export async function clearGrading(db: Queryable, sheetId: number): Promise<void> {
   await db.query("DELETE FROM scores WHERE answer_sheet_id = $1", [sheetId]);
   await db.query("DELETE FROM answers WHERE answer_sheet_id = $1", [sheetId]);
+  await db.query(
+    `UPDATE answer_sheets
+        SET grading_status = CASE WHEN grading_status IN ('queued', 'processing') THEN grading_status ELSE 'not_graded' END,
+            grading_error = NULL,
+            graded_at = NULL
+      WHERE answer_sheet_id = $1`,
+    [sheetId],
+  );
 }

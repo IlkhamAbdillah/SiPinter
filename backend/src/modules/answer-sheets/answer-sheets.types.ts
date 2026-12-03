@@ -4,6 +4,10 @@ import type { QuestionType } from "../questions/questions.types.js";
 export const VERIFICATION_STATUSES = ["pending", "verified"] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
+/** Where a sheet is in the background grading queue. Matches the CHECK constraint in migration 0008. */
+export const GRADING_STATUSES = ["not_graded", "queued", "processing", "graded", "failed"] as const;
+export type GradingStatus = (typeof GRADING_STATUSES)[number];
+
 export type AnswerSheetSummary = {
   answer_sheet_id: number;
   exam_id: number;
@@ -23,6 +27,10 @@ export type AnswerSheetSummary = {
    * Null while the sheet is ungraded or the pipeline left no answer scores for that type.
    */
   type_scores: Partial<Record<QuestionType, number | null>>;
+  grading_status: GradingStatus;
+  /** Code of the last grading failure (e.g. AI_TIMEOUT), null otherwise. */
+  grading_error: string | null;
+  graded_at: string | null;
 };
 
 export type SheetAnswer = {
@@ -46,6 +54,8 @@ export type SheetAnswer = {
   /** The pipeline's (OCR) text before the lecturer's first correction; null if never corrected. */
   original_answer_text: string | null;
   corrected_at: string | null;
+  /** The pipeline's short reason for `score` (Indonesian); null when ungraded. */
+  grading_note: string | null;
 };
 
 export type AnswerSheetDetail = AnswerSheetSummary & {

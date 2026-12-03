@@ -796,6 +796,37 @@
           ]
         },
         {
+          "name": "Status penilaian otomatis",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/grading",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "grading"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has counts\", () => pm.expect(pm.response.json().data).to.have.property(\"needs_grading\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Koreksi jawaban hasil OCR",
           "request": {
             "method": "PUT",
@@ -1615,6 +1646,63 @@
           ],
           "protocolProfileBehavior": {
             "followRedirects": false
+          }
+        },
+        {
+          "name": "Mulai penilaian AI (coba 1 lembar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/grading",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "grading"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"limit\": 1, \"regrade\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Batalkan antrean penilaian",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/exams/{{examId}}/grading",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "exams",
+                "{{examId}}",
+                "grading"
+              ]
+            }
           }
         }
       ]

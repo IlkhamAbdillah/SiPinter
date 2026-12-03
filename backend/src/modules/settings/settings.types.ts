@@ -1,9 +1,10 @@
-/** Matches the CHECK constraint in migration 0007. */
+/** Matches the CHECK constraint in migrations 0007/0008. */
 export const AI_PROVIDERS = [
   "anthropic",
   "openai",
   "gemini",
   "self_hosted",
+  "openrouter",
 ] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 

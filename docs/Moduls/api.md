@@ -19,6 +19,7 @@ Dokumentasi seluruh endpoint Express API (`backend/`). Gambaran arsitektur backe
 - [Kunci jawaban (CSV)](#kunci-jawaban-csv)
 - [Soal (PDF)](#soal-pdf)
 - [Answer sheets & hasil](#answer-sheets--hasil)
+- [Penilaian otomatis (AI)](#penilaian-otomatis-ai)
 - [Upload lembar jawaban (PDF/ZIP)](#upload-lembar-jawaban-pdfzip)
 - [Settings (admin)](#settings-admin)
 - [Kode error](#kode-error)
@@ -359,11 +360,14 @@ Objek ringkasan lembar jawaban:
   "original_filename": "basdat2026_01.pdf",
   "file_uploaded_at": "2026-12-01T10:07:00.000Z",
   "score": 88.5,
-  "type_scores": { "multiple_choice": 95, "essay": 82.5 }
+  "type_scores": { "multiple_choice": 95, "essay": 82.5 },
+  "grading_status": "graded",
+  "grading_error": null,
+  "graded_at": "2026-12-03T09:12:00.000Z"
 }
 ```
 
-`score` adalah nilai akhir 0–100 (`null` sampai dinilai). `type_scores` berisi nilai 0–100 per tipe soal yang ada di ujian (`multiple_choice`, `short_answer`, `essay`), dihitung dengan rumus bobot yang sama: `Σ(skor jawaban × points) / Σ points × 100` untuk soal bertipe itu saja (skor jawaban = nilai dosen jika ada, selain itu skor sistem); soal yang tidak dijawab dihitung 0. Nilainya `null` selama lembar belum dinilai atau pipeline belum mengisi skor per jawaban untuk tipe itu.
+`score` adalah nilai akhir 0–100 (`null` sampai dinilai). `type_scores` berisi nilai 0–100 per tipe soal yang ada di ujian (`multiple_choice`, `short_answer`, `essay`), dihitung dengan rumus bobot yang sama: `Σ(skor jawaban × points) / Σ points × 100` untuk soal bertipe itu saja (skor jawaban = nilai dosen jika ada, selain itu skor sistem); soal yang tidak dijawab dihitung 0. Nilainya `null` selama lembar belum dinilai atau pipeline belum mengisi skor per jawaban untuk tipe itu. `grading_status`, `grading_error`, `graded_at`: posisi lembar di antrean [penilaian otomatis](#penilaian-otomatis-ai).
 
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
@@ -372,12 +376,12 @@ Objek ringkasan lembar jawaban:
 | `POST /api/exams/:examId/answer-sheets/upload` | `multipart/form-data` | `201`/`200` laporan | Lihat [upload lembar jawaban](#upload-lembar-jawaban-pdfzip) |
 | `GET /api/answer-sheets/:sheetId` | – | `200` detail | Lihat di bawah |
 | `GET /api/answer-sheets/:sheetId/file` | – | `302` | Redirect ke URL S3 sementara (5 menit) untuk melihat PDF-nya |
-| `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai |
+| `PATCH /api/answer-sheets/:sheetId` | `{ "verification_status": "verified" }` | `200` detail | `verified` hanya untuk lembar yang sudah dinilai. Saat diverifikasi, skor sistem setiap isian/uraian yang belum punya nilai dosen disimpan sebagai `lecturer_score` (nilai akhir tidak berubah) |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId` | `{ "student_answer_text": "..." }` | `200` detail | Koreksi teks jawaban hasil OCR. Lihat [koreksi jawaban](#koreksi-jawaban-hasil-ocr) |
 | `PUT /api/answer-sheets/:sheetId/answers/:questionId/score` | `{ "points": 4.5 }` | `200` detail | Nilai dosen untuk satu soal. Lihat [nilai dosen](#nilai-dosen-per-soal) |
 | `DELETE /api/answer-sheets/:sheetId` | – | `204` | Ikut menghapus jawaban, nilai, dan PDF-nya di S3 |
 
-Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian beserta bobot (`points`) dan kunci jawabannya (`correct_answer`, `null` jika belum ada); untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`. `score` per jawaban adalah bagian dari bobot soal yang diberikan pipeline (0–1, mis. `0.8` dari bobot 5 = 4 poin), `null` jika belum dinilai. `similarity` adalah kemiripan semantik dengan kunci jawaban dari pipeline (0–1, untuk isian dan uraian). `lecturer_score` adalah nilai dosen dalam bentuk yang sama (0–1) dan menggantikan `score` saat dihitung; `lecturer_scored_at` waktu nilai itu ditetapkan. `original_answer_text` berisi teks OCR sebelum koreksi pertama dosen dan `corrected_at` waktu koreksi terakhir (keduanya `null` jika belum pernah dikoreksi).
+Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **semua soal** ujian beserta bobot (`points`) dan kunci jawabannya (`correct_answer`, `null` jika belum ada); untuk soal yang belum dijawab, `answer_id` dan `student_answer_text` bernilai `null`. `score` per jawaban adalah bagian dari bobot soal yang diberikan pipeline (0–1, mis. `0.8` dari bobot 5 = 4 poin), `null` jika belum dinilai. `similarity` adalah kemiripan semantik dengan kunci jawaban dari pipeline (0–1, untuk isian dan uraian). `lecturer_score` adalah nilai dosen dalam bentuk yang sama (0–1) dan menggantikan `score` saat dihitung; `lecturer_scored_at` waktu nilai itu ditetapkan. `original_answer_text` berisi teks OCR sebelum koreksi pertama dosen dan `corrected_at` waktu koreksi terakhir (keduanya `null` jika belum pernah dikoreksi). `grading_note` adalah alasan singkat skor sistem dari pipeline (bahasa Indonesia), `null` sebelum dinilai atau setelah teksnya dikoreksi.
 
 ```json
 {
@@ -408,7 +412,8 @@ Detail lembar jawaban = ringkasan + `exam_name` + `answers`. `answers` berisi **
         "lecturer_score": null,
         "lecturer_scored_at": null,
         "original_answer_text": null,
-        "corrected_at": null
+        "corrected_at": null,
+        "grading_note": null
       }
     ]
   }
@@ -423,7 +428,7 @@ Error: `404 EXAM_NOT_FOUND`, `404 ANSWER_SHEET_NOT_FOUND`, `404 ANSWER_SHEET_FIL
 
 - Jika baris jawaban belum ada (OCR tidak menemukan jawaban), baris baru dibuat.
 - Teks dari pipeline disimpan di `original_answer_text` pada koreksi pertama; koreksi berikutnya tidak menimpanya.
-- Skor sistem, kemiripan, dan nilai dosen untuk jawaban itu serta **nilai akhir lembar dihapus**, karena dihitung dari teks yang salah. Jawaban itu perlu dinilai ulang oleh pipeline atau diberi [nilai dosen](#nilai-dosen-per-soal); skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
+- Skor sistem, kemiripan, alasan AI, dan nilai dosen untuk jawaban itu dihapus, karena dihitung dari teks yang salah. **Tidak perlu AI lagi**: pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci langsung dinilai ulang di kode dan nilai akhir lembar dihitung ulang; jawaban lain (isian/uraian) menunggu [nilai dosen](#nilai-dosen-per-soal), dan selama itu nilai akhir lembar `null`. Skor jawaban lain tetap. Menyimpan teks yang sama persis tidak mengubah apa pun.
 - Lembar yang sudah `verified` ditolak (`409 ANSWER_SHEET_VERIFIED`); kembalikan ke `pending` dulu.
 
 Respons: `200` detail lembar jawaban. Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND` (soal bukan milik ujian lembar ini), `409 ANSWER_SHEET_VERIFIED`, `400 VALIDATION_ERROR`.
@@ -437,6 +442,50 @@ Respons: `200` detail lembar jawaban. Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 
 - Lembar yang sudah `verified` ditolak (`409 ANSWER_SHEET_VERIFIED`).
 
 Error: `404 ANSWER_SHEET_NOT_FOUND`, `404 QUESTION_NOT_FOUND`, `409 ANSWER_SHEET_VERIFIED`, `422 SCORE_ABOVE_POINTS` (melebihi bobot soal), `400 VALIDATION_ERROR`.
+
+---
+
+## Penilaian otomatis (AI)
+
+Backend memanggil **provider AI aktif** (lihat [AI provider](#ai-provider)) langsung; tidak ada AI service terpisah. Untuk tiap lembar: PDF diambil dari S3 → tiap halaman dirender jadi gambar → model vision membaca jawaban tulisan tangan (OCR, **tanpa** melihat kunci jawaban) → pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai **di kode**; isian lain dan uraian dinilai **model** (skor 0–1, `similarity` 0–1, alasan singkat berbahasa Indonesia di `grading_note`; pilihan ganda tidak diberi alasan) → halaman dibaca berurutan; jawaban isian/uraian yang bersambung ke halaman berikutnya digabung (teks tanpa nomor soal di awal halaman dianggap lanjutan jawaban sebelumnya, teks yang diulang-ulang model dibuang) dan pembacaan **berhenti lebih awal** begitu semua soal sudah punya jawaban, kecuali halaman terakhir yang dibaca berisi jawaban tertulis yang mungkin bersambung (halaman kosong di akhir tidak dikirim ke AI) → nilai akhir dihitung dengan rumus yang sama seperti [nilai dosen](#nilai-dosen-per-soal). Provider yang didukung untuk penilaian: `openrouter`, `openai`, `self_hosted` (OpenAI-compatible).
+
+Penilaian berjalan **di background** (worker di proses backend, antrean = kolom `grading_status` di `answer_sheets`): request hanya memasukkan lembar ke antrean dan langsung menjawab `202`. Status lembar: `not_graded` → `queued` → `processing` → `graded` / `failed` (`grading_error` berisi kode, mis. `AI_TIMEOUT`; isi error provider tidak pernah disimpan atau dikirim).
+
+Aturan yang dijaga pipeline:
+- Teks jawaban yang sudah **dikoreksi dosen** (`corrected_at`) tidak ditimpa OCR; soal itu dinilai dari teks koreksi.
+- `lecturer_score` tidak pernah disentuh (tetap menggantikan skor sistem).
+- Lembar `verified` tidak pernah diantrekan atau diubah. Jika PDF diganti saat lembar sedang diproses, hasilnya dibuang dan lembar diantrekan ulang dengan file baru.
+- Jika API key ditolak, kredit habis, model tidak ada, atau provider belum diatur, lembar itu **dan semua lembar lain di antrean** langsung `failed` dengan kode yang sama (tidak membuang panggilan).
+
+| Method & path | Body | Sukses | Keterangan |
+| --- | --- | --- | --- |
+| `GET /api/exams/:examId/grading` | – | `200` ringkasan | Jumlah per status, provider aktif, alasan tidak bisa mulai (`blocked_by`), status tiap lembar, dan `progress`: log progres worker untuk ujian ini (terbaru dulu, maks. 40, hanya di memori sehingga kosong lagi setelah backend restart). Dipoll frontend selama ada antrean |
+| `POST /api/exams/:examId/grading` | `{ "sheet_ids"?: [8, 9], "limit"?: 3, "regrade"?: false }` | `202` ringkasan + `queued_now` | `sheet_ids`: tepat lembar yang dicentang dosen (ikut dinilai ulang walau sudah punya nilai; lembar `verified`, tanpa PDF, atau sudah di antrean dilewati). Tanpa `sheet_ids`: lembar yang **perlu dinilai** (belum dinilai atau gagal), maksimal `limit` (urut NIM); `regrade: true` juga mengambil yang sudah dinilai. Lembar yang dikoreksi dosen setelah dinilai **tidak** dihitung perlu dinilai |
+| `DELETE /api/exams/:examId/grading` | – | `200` ringkasan + `cancelled` | **Hentikan penilaian**: lembar `queued` dikeluarkan dari antrean, lembar `processing` dihentikan (worker memeriksa tiap 3 detik, membatalkan panggilan model yang sedang berjalan, dan membuang hasilnya). Lembar kembali ke status sebelum diantrekan |
+
+```json
+{
+  "data": {
+    "not_graded": 7, "queued": 2, "processing": 1, "graded": 0, "failed": 0,
+    "needs_grading": 7, "regradable": 7,
+    "provider": { "provider": "openrouter", "model": "nvidia/nemotron-3.5-super-vl:free" },
+    "blocked_by": null,
+    "sheets": [
+      { "answer_sheet_id": 8, "student_id": "240001", "grading_status": "processing", "grading_error": null, "graded_at": null, "score": null }
+    ],
+    "progress": [
+      { "at": "2026-12-03T10:20:31.000Z", "student_id": "240001", "message": "Halaman 1/4 dibaca: 21 jawaban (24,5 dtk).", "tone": "info" }
+    ],
+    "queued_now": 3
+  }
+}
+```
+
+`blocked_by` (dan error `409` dari `POST`): `AI_PROVIDER_NOT_CONFIGURED` (belum ada provider aktif), `AI_PROVIDER_UNSUPPORTED` (`anthropic`/`gemini` belum didukung untuk penilaian), `AI_PROVIDER_INCOMPLETE`, `AI_PROVIDER_KEY_UNREADABLE`, `EXAM_HAS_NO_ANSWER_KEY` (ada soal tanpa kunci). `POST` juga bisa `409 NOTHING_TO_GRADE`, `404 EXAM_NOT_FOUND`, `400 VALIDATION_ERROR` (`limit` 1–1000).
+
+Kode `grading_error` per lembar: `AI_UNREACHABLE`, `AI_TIMEOUT`, `AI_AUTH_REJECTED`, `AI_INSUFFICIENT_CREDITS`, `AI_RATE_LIMITED`, `AI_MODEL_NOT_FOUND`, `AI_DATA_POLICY_BLOCKED`, `AI_HTTP_ERROR`, `AI_EMPTY_RESPONSE`, `AI_INVALID_OUTPUT` (JSON model rusak dua kali), `PDF_INVALID`, `PDF_TOO_MANY_PAGES`, `PDF_RENDER_FAILED`, `NO_ANSWERS_FOUND` (tidak ada satu pun jawaban terbaca; lebih mungkin salah baca atau salah file daripada lembar kosong, jadi tidak diberi nilai 0), `OBJECT_TOO_LARGE`, `STORAGE_UNAVAILABLE`, `EXAM_HAS_NO_ANSWER_KEY`, `GRADING_INTERRUPTED`, `INTERNAL_ERROR`, serta kode `AI_PROVIDER_*` di atas. Setiap lembar yang diproses dicatat di tabel `grading_runs` (provider, model, jumlah panggilan, token, biaya US$ jika dilaporkan provider, durasi, kode error).
+
+Env backend: `GRADING_ENABLED` (default `true`), `GRADING_CONCURRENCY` (`1`), `GRADING_AI_TIMEOUT_SECONDS` (`180`, per panggilan model), `GRADING_PDF_DPI` (`150`), `GRADING_MAX_PAGES` (`20`), `GRADING_DENY_DATA_COLLECTION` (`false`; OpenRouter: hanya provider yang tidak menyimpan/melatih dengan prompt — kebanyakan model `:free` tidak punya, sehingga gagal `AI_DATA_POLICY_BLOCKED`).
 
 ---
 
@@ -500,7 +549,7 @@ Halaman **Pengaturan** untuk developer/admin. Semua endpoint di bawah `/api/sett
 
 ### AI provider
 
-Provider yang didukung: `anthropic`, `openai`, `gemini`, `self_hosted` (server OpenAI-compatible, mis. Ollama `http://host:11434/v1`). API key disimpan **terenkripsi** (AES-256-GCM dengan `SETTINGS_ENCRYPTION_KEY`) dan tidak pernah dikirim balik; respons hanya berisi `has_api_key`. Maksimal satu provider aktif; Pipeline penilaian (OCR + penilaian) nantinya memakai provider aktif ini.
+Provider yang didukung: `anthropic`, `openai`, `gemini`, `self_hosted` (server OpenAI-compatible, mis. Ollama `http://host:11434/v1`), `openrouter` (`https://openrouter.ai/api/v1`; daftar model hanya yang menerima gambar, dan tes juga memeriksa API key ke `{base_url}/key` karena daftar modelnya publik). API key disimpan **terenkripsi** (AES-256-GCM dengan `SETTINGS_ENCRYPTION_KEY`) dan tidak pernah dikirim balik; respons hanya berisi `has_api_key`. Maksimal satu provider aktif; [penilaian otomatis](#penilaian-otomatis-ai) memakai provider aktif ini.
 
 | Method & path | Body | Sukses | Keterangan |
 | --- | --- | --- | --- |
@@ -570,6 +619,7 @@ Endpoint tes (termasuk `POST .../test`) selalu menjawab `200`; hasilnya ada di `
 | 422 | `QUESTION_TYPE_NOT_ENABLED`, `INVALID_CHOICE` | Tipe soal tidak dicentang di ujian / kunci pilgan bukan A–E |
 | 422 | `SCORE_ABOVE_POINTS` | Nilai dosen melebihi bobot soal |
 | 409 | `AI_PROVIDER_INCOMPLETE` | Provider AI belum lengkap untuk diaktifkan (`details.missing`) |
+| 409 | `AI_PROVIDER_NOT_CONFIGURED`, `AI_PROVIDER_UNSUPPORTED`, `AI_PROVIDER_KEY_UNREADABLE`, `EXAM_HAS_NO_ANSWER_KEY`, `NOTHING_TO_GRADE` | Penilaian otomatis tidak bisa dimulai |
 | 503 | `SETTINGS_ENCRYPTION_NOT_CONFIGURED` | `SETTINGS_ENCRYPTION_KEY` belum diisi, API key tidak bisa disimpan |
 | 429 | `TOO_MANY_REQUESTS` | Terlalu banyak percobaan login (lihat header `Retry-After`) |
 | 500 | `INTERNAL_ERROR` | Error di server (detail hanya di log server) |

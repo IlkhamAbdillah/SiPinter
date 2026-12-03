@@ -102,7 +102,7 @@ describe.skipIf(!hasTestDatabase)(
       });
       expect(
         res.body.data.providers.map((p: { provider: string }) => p.provider),
-      ).toEqual(["anthropic", "openai", "gemini", "self_hosted"]);
+      ).toEqual(["anthropic", "openai", "gemini", "self_hosted", "openrouter"]);
     });
 
     it("refuses to store an API key without an encryption key", async () => {

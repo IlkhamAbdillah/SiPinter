@@ -229,6 +229,9 @@ describe.skipIf(!hasTestDatabase)("exams, questions and answer sheets API (integ
         score: 88.5,
         // Earlier tests add an unanswered multiple-choice question to exam 1.
         type_scores: { essay: 88.5, multiple_choice: null },
+        grading_status: "graded",
+        grading_error: null,
+        graded_at: expect.any(String),
       });
       expect(JSON.stringify(res.body)).not.toContain("dummy/exams");
     });

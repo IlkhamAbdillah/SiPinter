@@ -1,5 +1,6 @@
 /** Display order on the settings page. */
 export const AI_PROVIDERS = [
+  "openrouter",
   "self_hosted",
   "anthropic",
   "openai",
@@ -77,6 +78,12 @@ export const providerInfo: Record<
     defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
     needsKey: true,
     suggestedModels: [],
+  },
+  openrouter: {
+    label: "OpenRouter",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    needsKey: true,
+    suggestedModels: ["nvidia/nemotron-3.5-super-vl:free"],
   },
   self_hosted: {
     label: "Lokal",

@@ -54,7 +54,7 @@ Prinsip utama:
 - **Browser hanya berbicara dengan satu origin.** Semua request `/api/*` diteruskan ke Express (oleh Next.js saat development, oleh Nginx saat produksi). Frontend tidak pernah terhubung langsung ke database, S3, atau AI provider.
 - **Backend adalah satu-satunya pemilik aturan bisnis**: autentikasi, otorisasi, validasi input, dan seluruh akses database.
 - **Nilai dihitung di server**: backend mengirim lembar jawaban ke AI provider aktif untuk OCR dan penilaian; nilai tidak pernah dikirim dari browser.
-- **Tidak ada AI service terpisah.** OCR dan penilaian dikerjakan satu model vision-language (mis. Qwen2.5-VL 7B di Ollama) yang dipanggil langsung oleh backend. Pemanggilannya berjalan di latar belakang agar request API tetap cepat.
+- **Tidak ada AI service terpisah.** OCR dan penilaian dikerjakan satu model vision-language (lewat OpenRouter) yang dipanggil langsung oleh backend. Pemanggilannya berjalan di latar belakang (worker di proses backend, antrean di tabel `answer_sheets`) agar request API tetap cepat.
 
 ## 2. Komponen sistem
 
@@ -62,12 +62,12 @@ Prinsip utama:
 | --- | --- | --- | --- |
 | **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui | Antarmuka dosen: upload PDF, melihat progres, meninjau hasil koreksi | Sebagian (login/logout, halaman Ujian dengan upload, Penilaian dengan koreksi OCR dan nilai dosen, Rekapitulasi + unduh CSV; dashboard masih placeholder) |
 | **Backend** | Express.js, TypeScript, Zod, `pg` | REST API, autentikasi, pengelolaan data, manajemen pekerjaan koreksi | Sebagian (auth, user, ujian, soal, impor kunci CSV, upload file, lembar jawaban, hasil) |
-| **AI provider** | Model vision-language lewat API: lokal (Ollama/vLLM, OpenAI-compatible), Claude, OpenAI, Gemini | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | Pengaturan provider **sudah** (halaman Pengaturan); pemanggilan untuk penilaian **belum** |
+| **AI provider** | Model vision-language lewat API: OpenRouter, OpenAI, lokal (Ollama/vLLM, OpenAI-compatible); Claude dan Gemini baru bisa diatur, belum dipakai menilai | Membaca jawaban dari gambar lembar jawaban (OCR) dan menilai jawaban terhadap kunci | **Sudah** (pengaturan di halaman Pengaturan, tombol "Penilaian otomatis" di halaman ujian) |
 | **File storage** | AWS S3 (lokal: `adobe/s3mock`) | Menyimpan PDF soal dan lembar jawaban (nanti juga hasil proses: gambar, log) | Sudah (PDF soal & lembar jawaban) |
 | **Database** | PostgreSQL di AWS RDS (lokal: Docker) | Data pengguna, metadata pekerjaan koreksi, hasil penilaian dan laporan | Sudah (skema, migrasi, seed) |
 | **Reverse proxy** | Nginx (container) | Routing `/api/*` ke Express dan sisanya ke Next.js di produksi | Sudah (HTTP; HTTPS belum) |
 
-Model yang dipakai saat ini: **Qwen2.5-VL 7B** (`qwen2.5vl:7b`) di server Ollama milik sendiri. Satu model mengerjakan OCR tulisan tangan sekaligus penilaian, sehingga tidak perlu AI service Python terpisah. Provider bisa diganti dari halaman Pengaturan tanpa mengubah kode.
+Model yang dipakai saat ini: **`nvidia/nemotron-3.5-super-vl:free`** lewat **OpenRouter**. Satu model mengerjakan OCR tulisan tangan sekaligus penilaian, sehingga tidak perlu AI service Python terpisah. Provider dan model bisa diganti dari halaman Pengaturan tanpa mengubah kode.
 
 ## 3. Alur komunikasi data
 
@@ -75,10 +75,10 @@ Model yang dipakai saat ini: **Qwen2.5-VL 7B** (`qwen2.5vl:7b`) di server Ollama
 | --- | --- | --- |
 | 1 | Dosen membuat ujian (judul, kode, format soal), mengunggah PDF soal, kunci jawaban (CSV dari template), dan lembar jawaban (PDF/ZIP) melalui frontend. | **Sudah** |
 | 2 | Backend menyimpan metadata di PostgreSQL dan file PDF di S3. | **Sudah** (`POST /api/exams/:examId/answer-sheets/upload`) |
-| 3 | Backend mengubah halaman PDF menjadi gambar dan mengirimnya, bersama soal dan kunci jawaban, ke AI provider aktif. | Belum |
-| 4 | Model membaca jawaban mahasiswa (OCR) dan memberi skor per soal. | Belum |
-| 5 | Backend menyimpan jawaban dan skor di PostgreSQL (`answers`, `scores`). | Tabel **sudah**; pemanggilan model **belum** |
-| 6 | Frontend menampilkan hasil koreksi; dosen meninjau dan menandai lembar jawaban `verified`. | API **sudah** (`GET/PATCH /api/answer-sheets/:sheetId`); halaman frontend **belum** |
+| 3 | Dosen menekan "Nilai N lembar" (bisa sebagian dulu untuk uji coba). Worker backend mengubah halaman PDF menjadi gambar (pdf.js) dan mengirimnya, bersama daftar soal, ke AI provider aktif. | **Sudah** (`POST /api/exams/:examId/grading`) |
+| 4 | Model membaca jawaban mahasiswa (OCR, tanpa kunci jawaban). Pilihan ganda dinilai di kode; isian/uraian dinilai model (skor, kemiripan, alasan). | **Sudah** |
+| 5 | Backend menyimpan jawaban dan skor di PostgreSQL (`answers`, `scores`, `grading_runs`). | **Sudah** |
+| 6 | Frontend menampilkan hasil koreksi; dosen meninjau dan menandai lembar jawaban `verified`. | **Sudah** (halaman Penilaian) |
 
 Status lembar jawaban (`verification_status`):
 
@@ -92,7 +92,7 @@ Lembar jawaban hanya bisa `verified` jika sudah memiliki nilai.
 
 ## 4. Pipeline AI
 
-Berjalan di backend (rencana), memakai provider aktif dari halaman Pengaturan:
+Berjalan di backend (`backend/src/modules/grading/`), memakai provider aktif dari halaman Pengaturan. Detail endpoint dan kode error: [Dokumentasi API](api.html#penilaian-otomatis-ai).
 
 ```text
 PDF (dari S3) ─▶ PDF → gambar ─▶ AI provider (model vision-language) ─▶ Simpan
@@ -101,7 +101,7 @@ PDF (dari S3) ─▶ PDF → gambar ─▶ AI provider (model vision-language) �
                                     pilihan ganda, isian, uraian         • scores (nilai lembar)
 ```
 
-Tipe soal diambil dari `question_type` di database: `multiple_choice`, `short_answer`, atau `essay` (dijaga `CHECK` constraint di migrasi `0003`). Pilihan ganda bisa dinilai langsung dengan mencocokkan jawaban hasil OCR dengan kunci; isian dan uraian dinilai oleh model.
+Tipe soal diambil dari `question_type` di database: `multiple_choice`, `short_answer`, atau `essay` (dijaga `CHECK` constraint di migrasi `0003`). Pilihan ganda, jawaban kosong, dan isian yang sama persis dengan kunci dinilai langsung di kode; isian lain dan uraian dinilai oleh model. Teks yang sudah dikoreksi dosen tidak ditimpa OCR dan nilai dosen (`lecturer_score`) tidak pernah diubah.
 
 ## 5. Struktur repository
 

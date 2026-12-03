@@ -17,7 +17,7 @@ const links: {
   adminOnly?: boolean;
 }[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/exams", label: "Upload", icon: "upload" },
+  { href: "/exams", label: "Daftar Ujian", icon: "upload" },
   // Developer settings (AI provider, connectivity). The API also refuses non-admins.
   { href: "/settings", label: "Pengaturan", icon: "settings", adminOnly: true },
 ];

@@ -8,8 +8,18 @@ coverage/
 idea.md
 CLAUDE.md
 awss3plan.md
+AIintegration.md
 prompt.md
 !.env*.example
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
+# Presentation deck (generated locally, not part of the app)
+presentation/
+
+# ML evaluation tool: student scans and results never go in git
+/ml/data/
+/ml/results/
+/ml/.venv/
+__pycache__/
+.pytest_cache/

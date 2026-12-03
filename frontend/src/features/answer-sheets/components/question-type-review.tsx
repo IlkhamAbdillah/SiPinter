@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Button,
@@ -19,6 +19,8 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils/cn";
 import { extendedColor } from "@/utils/extendedColor";
+import { Check } from "lucide-react";
+import { InfoTip } from "./info-tip";
 
 export function formatScore(score: number): string {
   return String(Number(score.toFixed(2)));
@@ -35,23 +37,20 @@ export function QuestionTypeReview({
   examId,
   type,
   answers,
-  typeScore,
   locked,
+  onUnsavedChange,
 }: {
   sheetId: number;
   examId: number;
   type: QuestionType;
   answers: SheetAnswer[];
-  typeScore: number | null;
   locked: boolean;
+  /** A typed score not saved yet (points, null = clear), or undefined once it matches what is saved. */
+  onUnsavedChange?: (questionId: number, points: number | null | undefined) => void;
 }) {
   if (type === "multiple_choice") {
     return (
-      <MultipleChoiceReview
-        examId={examId}
-        answers={answers}
-        typeScore={typeScore}
-      />
+      <MultipleChoiceReview examId={examId} answers={answers} />
     );
   }
 
@@ -75,6 +74,7 @@ export function QuestionTypeReview({
           sheetId={sheetId}
           answer={answer}
           locked={locked}
+          onUnsavedChange={onUnsavedChange}
         />
       ))}
       <ScoreFooter
@@ -86,20 +86,34 @@ export function QuestionTypeReview({
   );
 }
 
+/** Row backgrounds, clearly apart: green = correct, red = wrong, grey = blank. */
+const ROW_BACKGROUND = {
+  correct: "#CDEFD9",
+  wrong: "#F9D0CC",
+  blank: "#E4E4E7",
+} as const;
+
 function MultipleChoiceReview({
   examId,
   answers,
-  typeScore,
 }: {
   examId: number;
   answers: SheetAnswer[];
-  typeScore: number | null;
 }) {
   const graded = answers.filter((answer) => effectiveScore(answer) !== null);
   const correct = graded.filter(
     (answer) => effectiveScore(answer) === 1,
   ).length;
-  const score = typeScore === null ? "—" : formatScore(typeScore);
+  // In points out of the multiple-choice points, like the other tabs.
+  const total = answers.reduce((sum, answer) => sum + answer.points, 0);
+  const earned = answers.reduce(
+    (sum, answer) => sum + (effectiveScore(answer) ?? 0) * answer.points,
+    0,
+  );
+  const score =
+    graded.length === 0
+      ? `—/${formatScore(total)}`
+      : `${formatScore(earned)}/${formatScore(total)}`;
 
   return (
     <div className="space-y-3">
@@ -135,17 +149,29 @@ function MultipleChoiceReview({
               <tbody style={{ color: extendedColor.text.primary }}>
                 {answers.map((answer) => {
                   const value = effectiveScore(answer);
-                  const color =
-                    value === null
+                  const blank = answer.student_answer_text === null;
+                  const color = blank
+                    ? extendedColor.text.secondary
+                    : value === null
                       ? extendedColor.text.primary
                       : value === 1
                         ? extendedColor.status.success
                         : extendedColor.status.error;
+                  const background = blank
+                    ? ROW_BACKGROUND.blank
+                    : value === null
+                      ? undefined
+                      : value === 1
+                        ? ROW_BACKGROUND.correct
+                        : ROW_BACKGROUND.wrong;
                   return (
                     <tr
                       key={answer.question_id}
                       className="border-b last:border-b-0"
-                      style={{ borderColor: extendedColor.border.default }}
+                      style={{
+                        borderColor: extendedColor.border.default,
+                        background,
+                      }}
                     >
                       <td className="px-3 py-2 font-iosevka-charon-mono-bold">
                         {answer.question_number}
@@ -154,7 +180,7 @@ function MultipleChoiceReview({
                         className="px-3 py-2 font-iosevka-charon-mono-bold"
                         style={{ color }}
                       >
-                        {answer.student_answer_text ?? "—"}
+                        {answer.student_answer_text ?? "Kosong"}
                       </td>
                       <td className="px-3 py-2 font-iosevka-charon-mono-bold">
                         {answer.correct_answer ?? "—"}
@@ -172,11 +198,7 @@ function MultipleChoiceReview({
           </div>
         </div>
       </Card>
-      <ScoreFooter
-        label="Pilihan Ganda"
-        value={`${score}/100`}
-        examId={examId}
-      />
+      <ScoreFooter label="Nilai Pilihan Ganda" value={score} examId={examId} />
     </div>
   );
 }
@@ -185,10 +207,12 @@ function ScoredQuestion({
   sheetId,
   answer,
   locked,
+  onUnsavedChange,
 }: {
   sheetId: number;
   answer: SheetAnswer;
   locked: boolean;
+  onUnsavedChange?: (questionId: number, points: number | null | undefined) => void;
 }) {
   const router = useRouter();
   const lecturerPoints =
@@ -202,6 +226,18 @@ function ScoredQuestion({
     initial === null ? "" : formatScore(initial),
   );
   const [saving, setSaving] = useState(false);
+  const initialText = initial === null ? "" : formatScore(initial);
+
+  // Tell the page about a typed but unsaved score, so verifying saves it too.
+  useEffect(() => {
+    if (!onUnsavedChange) return;
+    const id = answer.question_id;
+    onUnsavedChange(
+      id,
+      value === initialText ? undefined : value === "" ? null : Math.round(Number(value) * 100) / 100,
+    );
+    return () => onUnsavedChange(id, undefined);
+  }, [value, initialText, answer.question_id, onUnsavedChange]);
   const [error, setError] = useState<string | null>(null);
 
   const inputId = `teacher-score-${answer.question_id}`;
@@ -275,12 +311,18 @@ function ScoredQuestion({
                 Analisis NLP
               </p>
               <p
-                className="mt-2 font-inter-regular text-[11px]"
+                className="mt-2 inline-flex flex-wrap items-center gap-1 font-inter-regular text-[11px]"
                 style={{ color: extendedColor.text.secondary }}
               >
                 Kemiripan Semantik
                 {systemPoints !== null &&
                   ` · Estimasi skor sistem ${formatScore(systemPoints)}/${answer.points}`}
+                {answer.grading_note && (
+                  <InfoTip
+                    label={`Alasan penilaian soal ${answer.question_number}`}
+                    text={answer.grading_note}
+                  />
+                )}
               </p>
             </div>
             <strong
@@ -343,25 +385,32 @@ function ScoredQuestion({
             />
             <span className="font-inter-regular text-sm">/{answer.points}</span>
           </span>
-          <button
-            type="button"
-            onClick={confirm}
-            disabled={
-              locked ||
-              saving ||
-              confirmed ||
-              (value === "" && lecturerPoints === null)
-            }
-            className="mt-2 cursor-pointer self-end font-inter-regular text-[10px] text-white/75 underline decoration-white/40 underline-offset-2 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving
-              ? "Menyimpan..."
-              : confirmed
-                ? "Terkonfirmasi"
-                : clearing
-                  ? "Pakai skor sistem"
-                  : "Konfirmasi"}
-          </button>
+          {/* text-xs wrapper: globals.css sets `button { font: inherit }`. */}
+          <div className="mt-3 text-xs">
+            {confirmed ? (
+              <p className="flex items-center justify-center gap-1.5 rounded-lg bg-white/15 px-3 py-2 font-inter-bold">
+                <Check aria-hidden className="size-3.5" strokeWidth={3} />
+                Nilai dosen tersimpan
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={confirm}
+                disabled={
+                  locked || saving || (value === "" && lecturerPoints === null)
+                }
+                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2 font-inter-bold shadow-sm transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
+                style={{ color: extendedColor.surface.accent }}
+              >
+                <Check aria-hidden className="size-3.5" strokeWidth={3} />
+                {saving
+                  ? "Menyimpan…"
+                  : clearing
+                    ? "Pakai skor sistem"
+                    : "Simpan nilai"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {error && (
@@ -443,8 +492,9 @@ export function ScoreFooter({
   examId: number;
 }) {
   return (
+    // Floating: stays at the bottom of the screen while the questions scroll.
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+      className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 shadow-lg"
       style={{
         backgroundColor: extendedColor.surface.default,
         borderColor: extendedColor.border.default,
