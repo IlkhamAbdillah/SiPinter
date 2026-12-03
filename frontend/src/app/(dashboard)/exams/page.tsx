@@ -15,7 +15,7 @@ export default async function ExamsPage() {
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1
-            className="font-inter-regular text-2xl"
+            className="font-inter-bold text-4xl"
             style={{ color: extendedColor.text.primary }}
           >
             Ujian
