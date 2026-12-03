@@ -113,20 +113,6 @@ export function AnswerSheetList({
                   </td>
                   <td className={cell}>{status(sheet, hasQuestions)}</td>
                   <td className={`${cell} whitespace-nowrap text-right`}>
-<<<<<<< HEAD
-                    {sheet.has_file && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        className="mr-3 h-8"
-                        onClick={() =>
-                          router.push(`/answer-sheets/${sheet.answer_sheet_id}`)
-                        }
-                      >
-                        Lihat detail
-                      </Button>
-                    )}
-=======
                     <Link
                       href={`/answer-sheets/${sheet.answer_sheet_id}`}
                       className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mr-3 h-8")}
@@ -134,7 +120,6 @@ export function AnswerSheetList({
                     >
                       Lihat detail
                     </Link>
->>>>>>> 7670b92617dd624afc4f4058cb58a5131067031d
                     <button
                       type="button"
                       onClick={() => remove(sheet)}

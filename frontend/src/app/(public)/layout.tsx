@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { extendedColor } from "@/utils/extendedColor";
@@ -5,6 +6,25 @@ import { extendedColor } from "@/utils/extendedColor";
 export default function PublicLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-y-0 left-0 z-0 hidden w-[45vw] overflow-hidden lg:block"
+      >
+        <Image
+          src="/images/back-wave.webp"
+          alt=""
+          fill
+          priority
+          className="object-contain object-left-bottom"
+        />
+        <Image
+          src="/images/front-wave.webp"
+          alt=""
+          fill
+          priority
+          className="object-contain object-left-bottom"
+        />
+      </div>
       <header
         className="relative z-10 border-b"
         style={{
